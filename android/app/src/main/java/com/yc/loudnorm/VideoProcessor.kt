@@ -144,6 +144,7 @@ interface ProcessingCallbacks {
     fun log(text: String)
     fun stage(text: String)
     fun progress(percent: Int)
+    fun resetEta()
 }
 
 /**
@@ -253,6 +254,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     }
                     if (!cancelRequested.get()) updateOverall(index, 1.0)
                     if (!single && !cancelRequested.get()) {
+                        callbacks.resetEta()
                         synchronized(resultLogLock) {
                             if (resultBlocks > 0) callbacks.log("")
                             resultBlocks++
