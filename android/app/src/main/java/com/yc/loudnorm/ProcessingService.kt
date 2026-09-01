@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -214,14 +215,22 @@ class ProcessingService : Service() {
 
         if (cancelBeforeStart || mutableState.value.cancelRequested) processor?.cancel()
         serviceScope.launch {
-            val result = try {
-                processor!!.process(request).let {
-                    TaskResult(it.success, it.notificationText, it.cancelled)
+            val threadId = Process.myTid()
+            val originalPriority = Process.getThreadPriority(threadId)
+            try {
+                // 前台服务的工作线程也保持前台优先级，避免切后台后被普通后台线程调度。
+                Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
+                val result = try {
+                    processor!!.process(request).let {
+                        TaskResult(it.success, it.notificationText, it.cancelled)
+                    }
+                } catch (e: Exception) {
+                    TaskResult(false, "处理异常：${e.message ?: "未知错误"}")
                 }
-            } catch (e: Exception) {
-                TaskResult(false, "处理异常：${e.message ?: "未知错误"}")
+                complete(result)
+            } finally {
+                Process.setThreadPriority(originalPriority)
             }
-            complete(result)
         }
         return START_NOT_STICKY
     }

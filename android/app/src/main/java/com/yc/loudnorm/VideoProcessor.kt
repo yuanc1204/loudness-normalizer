@@ -886,6 +886,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         canvas: CanvasSpec,
         videoBitrate: Int,
         output: File,
+        fastMode: Boolean,
         logFn: (String) -> Unit,
         onProgress: (Double) -> Unit,
         coverPositionMs: Long?,
@@ -908,7 +909,31 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         }
         throwIfCancelled()
         if (media3Result.success) return true
-        logFn("  失败：系统硬件合成不可用：${media3Result.error ?: "未知原因"}")
+        logFn("  系统合成封装失败：${media3Result.error ?: "未知原因"}")
+        logFn("  正在切换到兼容画面合成；分辨率和横竖屏会继续自动适配…")
+        val compatible = runPreciseClip(
+            inputProviders = inputs.map { input -> ({ input.absolutePath }) },
+            rangesByInput = rangesByInput,
+            // 此阶段只生成画面；音频仍在后续步骤统一均衡和封装。
+            audioByInput = List(inputs.size) { false },
+            videoBitrate = videoBitrate,
+            output = output,
+            fastMode = fastMode,
+            logFn = logFn,
+            onTimeMs = { ms -> onProgress((ms / rangesByInput.sumOf { ranges ->
+                ranges.sumOf { it.durationMs }
+            }.coerceAtLeast(1L)).coerceIn(0.0, 1.0)) },
+            canvas = canvas,
+            normalizeAudio = false,
+            coverPositionMs = coverPositionMs,
+        )
+        throwIfCancelled()
+        if (ReturnCode.isSuccess(compatible.returnCode) && output.exists() && output.length() > 0L) {
+            logFn("  已使用兼容画面合成继续导出。")
+            return true
+        }
+        logFn("  失败：兼容画面合成也不可用：")
+        logFn("  " + compatible.getAllLogsAsString(2000).lines().takeLast(6).joinToString("\n  "))
         return false
     }
 
@@ -1042,7 +1067,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 listOf(
                     "-c:v", "mpeg4",
                     "-pix_fmt", "yuv420p",
-                    "-q:v", "3",
+                    "-b:v", videoBitrate.coerceIn(500_000, 30_000_000).toString(),
                     "-g", "60",
                 )
             )
@@ -1090,7 +1115,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             if (ReturnCode.isSuccess(hardware.returnCode)) return hardware
 
             output.delete()
-            logFn("  当前设备的硬件裁剪编码不可用，自动改用兼容模式…")
+            logFn("  当前设备的硬件视频编码不可用，自动改用兼容模式…")
             return runFFmpeg(
                 preciseClipArgs(
                     inputProviders, rangesByInput, audioByInput, videoBitrate, output,
@@ -1648,6 +1673,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     canvas = canvas,
                     videoBitrate = videoBitrate,
                     output = video,
+                    fastMode = fastMode,
                     logFn = ui.log,
                     coverPositionMs = coverPositionMs,
                     onProgress = { fraction ->

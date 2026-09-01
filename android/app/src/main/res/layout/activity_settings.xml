@@ -95,6 +95,19 @@
             android:text="使用更快的 AAC 编码方式，可能轻微降低音质。默认开启。"
             android:textSize="12sp" />
 
+        <Button
+            android:id="@+id/btnBackgroundSpeed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="允许后台全速运行" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="处理时会显示前台通知并保持唤醒。允许“无限制电池”后，切到后台时更不容易被系统省电策略降速；高温、低电量或手机厂商限制仍可能影响速度。"
+            android:textSize="12sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

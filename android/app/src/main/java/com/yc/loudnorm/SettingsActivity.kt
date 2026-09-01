@@ -2,6 +2,8 @@ package com.yc.loudnorm
 
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Button
@@ -15,6 +17,7 @@ class SettingsActivity : AppCompatActivity() {
     private val settings by lazy { getSharedPreferences("user_settings", MODE_PRIVATE) }
     private lateinit var tvSaveLocation: TextView
     private lateinit var cbHideVideos: CheckBox
+    private lateinit var btnBackgroundSpeed: Button
 
     private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri ?: return@registerForActivityResult
@@ -36,6 +39,7 @@ class SettingsActivity : AppCompatActivity() {
 
         tvSaveLocation = findViewById(R.id.tvSaveLocation)
         cbHideVideos = findViewById(R.id.cbHideVideos)
+        btnBackgroundSpeed = findViewById(R.id.btnBackgroundSpeed)
         val cbFast: CheckBox = findViewById(R.id.cbFast)
 
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
@@ -44,6 +48,7 @@ class SettingsActivity : AppCompatActivity() {
             settings.edit().remove("output_tree_uri").apply()
             updateSaveLocation()
         }
+        btnBackgroundSpeed.setOnClickListener { requestUnrestrictedBackground() }
 
         cbFast.isChecked = settings.getBoolean("fast_mode", true)
         cbFast.setOnCheckedChangeListener { _, checked ->
@@ -60,6 +65,36 @@ class SettingsActivity : AppCompatActivity() {
             updateSaveLocation()
         }
         updateSaveLocation()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateBackgroundSpeedButton()
+    }
+
+    private fun requestUnrestrictedBackground() {
+        val powerManager = getSystemService(PowerManager::class.java)
+        if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
+        try {
+            startActivity(
+                android.content.Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                )
+            )
+        } catch (_: Exception) {
+            startActivity(android.content.Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    private fun updateBackgroundSpeedButton() {
+        val allowed = getSystemService(PowerManager::class.java)
+            .isIgnoringBatteryOptimizations(packageName)
+        btnBackgroundSpeed.text = if (allowed) {
+            "后台全速运行：已允许"
+        } else {
+            "允许后台全速运行"
+        }
     }
 
     private fun updateSaveLocation() {
