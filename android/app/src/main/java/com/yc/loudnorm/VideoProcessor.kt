@@ -1661,11 +1661,12 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             ui.log(
                 String.format(
                     java.util.Locale.US,
-                    "  输出视频目标码率：%.1f Mbps（按原素材加权）",
+                    "  输出：%dx%d，约 %.1f Mbps（等比适配，不拉伸）",
+                    canvas.width,
+                    canvas.height,
                     videoBitrate / 1_000_000.0,
                 )
             )
-            val renderStarted = System.currentTimeMillis()
             val renderTask = async {
                 renderTimelineVideo(
                     inputs = tempCopies,
@@ -1685,8 +1686,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 )
             }
             val scanTask = if (!repair) async {
-                val startedAt = System.currentTimeMillis()
-                val result = scanConcatAudio(
+                scanConcatAudio(
                     inputProviders = inputProviders,
                     rangesByInput = rangesByInput,
                     audioByInput = audioByInput,
@@ -1700,16 +1700,11 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     logFn = ui.log,
                     prependSilenceMs = coverLeadMs,
                 )
-                result to elapsed(startedAt)
             } else null
 
             val rendered = renderTask.await()
-            val renderElapsed = elapsed(renderStarted)
-            val scanResult = scanTask?.await()
-            val points = scanResult?.first
+            val points = scanTask?.await()
             if (!rendered) return@coroutineScope false
-            ui.log("  画面合成用时 $renderElapsed")
-            if (!repair) ui.log("  音频分析用时 ${scanResult?.second}（与画面合成并行）")
 
             synchronized(progressLock) {
                 renderFraction = 1.0
@@ -1741,18 +1736,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 commandFile = File(cacheDir, "gain_join_${System.nanoTime()}.cmd")
                 val volume = Engine.writeGainCmds(knots, commandFile)
                 val changed = segments.filter { abs(it.g) >= 0.5 }
-                ui.log("  共分 ${segments.size} 段，调整 ${changed.size} 段：")
-                for (segment in changed) {
-                    ui.log(
-                        String.format(
-                            java.util.Locale.US,
-                            "    %.0fs~%.0fs  %+.1f dB",
-                            segment.a,
-                            segment.b,
-                            segment.g,
-                        )
-                    )
-                }
+                ui.log("  音频已自动均衡（${segments.size} 段，其中 ${changed.size} 段有调整）")
                 val measured = Engine.computeMeasured(points, knots)
                 finalMetadata = File(cacheDir, "final_join_${System.nanoTime()}.txt")
                 val finalPath = finalMetadata.absolutePath
@@ -1864,14 +1848,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 ui.log("  将第一个视频选定的画面写入拼接成品封面。")
             }
             if (!canLosslessConcat) {
-                ui.log(
-                    "  检测到分辨率或编码参数不同，将统一为 " +
-                        "${canvas!!.width}x${canvas.height} 后兼容拼接。"
-                )
-                ui.log("  画面会等比缩放，空余位置补黑边，不会拉伸或裁切。")
-                for ((index, file) in files.withIndex()) {
-                    ui.log("    ${file.name}：${resolvedInfos[index].desc()}")
-                }
+                ui.log("  检测到横竖屏或编码规格不同，正在自动适配。")
             }
 
             ui.stage("准备中：复制视频到缓存…")
@@ -2093,18 +2070,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         val commandFile = File(cacheDir, "gain_${System.nanoTime()}.cmd")
         val volume = Engine.writeGainCmds(knots, commandFile)
         val changed = segments.filter { abs(it.g) >= 0.5 }
-        ui.log("  共分 ${segments.size} 段，调整 ${changed.size} 段：")
-        for (segment in changed) {
-            ui.log(
-                String.format(
-                    java.util.Locale.US,
-                    "    %.0fs~%.0fs  %+.1f dB",
-                    segment.a,
-                    segment.b,
-                    segment.g,
-                )
-            )
-        }
+        ui.log("  音频已自动均衡（${segments.size} 段，其中 ${changed.size} 段有调整）")
         val measured = Engine.computeMeasured(points, knots)
 
         val finalMetadata = File(cacheDir, "final_${System.nanoTime()}.txt")
