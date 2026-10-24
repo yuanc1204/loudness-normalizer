@@ -106,14 +106,20 @@
             android:id="@+id/cbProgressIsland"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="灵动岛样式进度（悬浮胶囊）"
+            android:text="状态栏实时进度（系统灵动岛）"
             android:textSize="14sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="开启悬浮窗权限后，顶部显示整批任务完成百分比，结束后自动消失。小米手机还需允许后台弹出界面；这不是系统原生灵动岛。"
+            android:text="默认开启。Android 16 及支持实时通知的系统，可在状态栏胶囊中显示图标和百分比，无需悬浮窗权限。具体样式由系统决定；不支持时显示普通进度通知。"
             android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnLiveProgressSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="系统实时通知设置" />
 
         <TextView
             android:layout_width="match_parent"

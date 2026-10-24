@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
+import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
@@ -112,7 +113,6 @@ class ProcessingService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
     private var processor: VideoProcessor? = null
-    private val progressIsland by lazy { ProgressIsland(this) }
     private var currentRunId = 0L
     private var lastNotificationAt = 0L
     private var pendingProgress = 0
@@ -131,7 +131,6 @@ class ProcessingService : Service() {
         updateScheduled = false
         if (!isRunning) return@Runnable
         lastNotificationAt = SystemClock.elapsedRealtime()
-        progressIsland.update(pendingProgress, pendingText)
         getSystemService(NotificationManager::class.java).notify(
             NOTIFICATION_ID,
             buildProgressNotification(pendingProgress, pendingText),
@@ -177,7 +176,6 @@ class ProcessingService : Service() {
                 acquire()
             }
         startForeground(NOTIFICATION_ID, buildProgressNotification(0, "准备处理…"))
-        progressIsland.update(0, "准备处理…")
 
         if (request == null || request.files.isEmpty()) {
             complete(TaskResult(false, "任务数据无效"))
@@ -336,7 +334,6 @@ class ProcessingService : Service() {
         processor = null
         cancelBeforeStart = false
         mainHandler.removeCallbacks(flushProgress)
-        progressIsland.hide()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -358,12 +355,23 @@ class ProcessingService : Service() {
 
     private fun buildProgressNotification(progress: Int, text: String) =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("音视频响度均衡 · $progress%")
+            .setSmallIcon(R.drawable.ic_stat_loudnorm)
+            .setColor(0xFF1DB954.toInt())
+            .setContentTitle("${progress.coerceIn(0, 100)}%")
             .setContentText(text)
             .setProgress(100, progress, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory("progress")
+            .addExtras(Bundle().apply {
+                // Android 16 原生实时通知字段；低版本系统会忽略，不需要悬浮窗。
+                // 使用官方 extras 协议，保留现有 SDK 和 AndroidX 版本兼容性。
+                val enabled = getSharedPreferences("user_settings", MODE_PRIVATE)
+                    .getBoolean("live_progress", true)
+                putBoolean("android.requestPromotedOngoing", enabled)
+                if (enabled) putString("android.shortCriticalText", "${progress.coerceIn(0, 100)}%")
+            })
             .setContentIntent(contentIntent())
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
@@ -403,7 +411,6 @@ class ProcessingService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(flushProgress)
-        progressIsland.hide()
         if (isRunning) processor?.cancel()
         processor = null
         wakeLock?.let { if (it.isHeld) it.release() }

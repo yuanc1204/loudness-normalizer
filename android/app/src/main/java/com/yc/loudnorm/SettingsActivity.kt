@@ -43,20 +43,10 @@ class SettingsActivity : AppCompatActivity() {
         btnBackgroundSpeed = findViewById(R.id.btnBackgroundSpeed)
         cbProgressIsland = findViewById(R.id.cbProgressIsland)
         cbProgressIsland.setOnClickListener {
-            val enabled = cbProgressIsland.isChecked
-            settings.edit().putBoolean("progress_island", enabled).apply()
-            if (enabled && !Settings.canDrawOverlays(this)) {
-                try {
-                    startActivity(android.content.Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName"),
-                    ))
-                } catch (_: Exception) {
-                    settings.edit().putBoolean("progress_island", false).apply()
-                    cbProgressIsland.isChecked = false
-                    android.widget.Toast.makeText(this, "请在系统设置中允许显示悬浮窗", android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
+            settings.edit().putBoolean("live_progress", cbProgressIsland.isChecked).apply()
+        }
+        findViewById<Button>(R.id.btnLiveProgressSettings).setOnClickListener {
+            openLiveProgressSettings()
         }
         val cbFast: CheckBox = findViewById(R.id.cbFast)
 
@@ -88,9 +78,19 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateBackgroundSpeedButton()
-        val enabled = settings.getBoolean("progress_island", false) && Settings.canDrawOverlays(this)
-        settings.edit().putBoolean("progress_island", enabled).apply()
-        cbProgressIsland.isChecked = enabled
+        cbProgressIsland.isChecked = settings.getBoolean("live_progress", true)
+    }
+
+    private fun openLiveProgressSettings() {
+        val notifications = android.content.Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        val liveSettings = android.content.Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS")
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        try {
+            startActivity(if (Build.VERSION.SDK_INT >= 36) liveSettings else notifications)
+        } catch (_: android.content.ActivityNotFoundException) {
+            startActivity(notifications)
+        }
     }
 
     private fun requestUnrestrictedBackground() {
