@@ -18,6 +18,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvSaveLocation: TextView
     private lateinit var cbHideVideos: CheckBox
     private lateinit var btnBackgroundSpeed: Button
+    private lateinit var cbProgressIsland: CheckBox
 
     private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri ?: return@registerForActivityResult
@@ -40,6 +41,23 @@ class SettingsActivity : AppCompatActivity() {
         tvSaveLocation = findViewById(R.id.tvSaveLocation)
         cbHideVideos = findViewById(R.id.cbHideVideos)
         btnBackgroundSpeed = findViewById(R.id.btnBackgroundSpeed)
+        cbProgressIsland = findViewById(R.id.cbProgressIsland)
+        cbProgressIsland.setOnClickListener {
+            val enabled = cbProgressIsland.isChecked
+            settings.edit().putBoolean("progress_island", enabled).apply()
+            if (enabled && !Settings.canDrawOverlays(this)) {
+                try {
+                    startActivity(android.content.Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName"),
+                    ))
+                } catch (_: Exception) {
+                    settings.edit().putBoolean("progress_island", false).apply()
+                    cbProgressIsland.isChecked = false
+                    android.widget.Toast.makeText(this, "请在系统设置中允许显示悬浮窗", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         val cbFast: CheckBox = findViewById(R.id.cbFast)
 
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
@@ -70,6 +88,9 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateBackgroundSpeedButton()
+        val enabled = settings.getBoolean("progress_island", false) && Settings.canDrawOverlays(this)
+        settings.edit().putBoolean("progress_island", enabled).apply()
+        cbProgressIsland.isChecked = enabled
     }
 
     private fun requestUnrestrictedBackground() {

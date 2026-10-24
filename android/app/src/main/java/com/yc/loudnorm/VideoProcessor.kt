@@ -9,6 +9,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Environment
+import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -28,6 +29,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -311,21 +313,33 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     ): FFmpegSession {
         throwIfCancelled()
         val latch = CountDownLatch(1)
-        val session = FFmpegKit.executeWithArgumentsAsync(
-            args,
-            { latch.countDown() },
-            { log -> onLogLine?.invoke(log.message ?: "") },
-            { statistics -> onTimeMs?.invoke(statistics.time.toDouble()) },
-        )
-        activeSessionIds.add(session.sessionId)
-        if (cancelRequested.get()) FFmpegKit.cancel(session.sessionId)
-        try {
-            latch.await()
-        } finally {
-            activeSessionIds.remove(session.sessionId)
+        // FFmpeg 使用自己的执行线程；只提升服务协程的优先级不会影响下一阶段的原生任务。
+        val executor = Executors.newSingleThreadExecutor { work ->
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
+                work.run()
+            }, "Loudnorm:FFmpeg")
         }
-        throwIfCancelled()
-        return session
+        try {
+            val session = FFmpegKit.executeWithArgumentsAsync(
+                args,
+                { latch.countDown() },
+                { log -> onLogLine?.invoke(log.message ?: "") },
+                { statistics -> onTimeMs?.invoke(statistics.time.toDouble()) },
+                executor,
+            )
+            activeSessionIds.add(session.sessionId)
+            if (cancelRequested.get()) FFmpegKit.cancel(session.sessionId)
+            try {
+                latch.await()
+            } finally {
+                activeSessionIds.remove(session.sessionId)
+            }
+            throwIfCancelled()
+            return session
+        } finally {
+            executor.shutdown()
+        }
     }
 
     private fun contentSize(uri: Uri): Long = try {

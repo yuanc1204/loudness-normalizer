@@ -102,6 +102,19 @@
             android:layout_marginTop="16dp"
             android:text="允许后台全速运行" />
 
+        <CheckBox
+            android:id="@+id/cbProgressIsland"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="灵动岛样式进度（悬浮胶囊）"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="开启悬浮窗权限后，顶部显示整批任务完成百分比，结束后自动消失。小米手机还需允许后台弹出界面；这不是系统原生灵动岛。"
+            android:textSize="12sp" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

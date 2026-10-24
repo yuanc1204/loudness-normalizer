@@ -112,6 +112,7 @@ class ProcessingService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
     private var processor: VideoProcessor? = null
+    private val progressIsland by lazy { ProgressIsland(this) }
     private var currentRunId = 0L
     private var lastNotificationAt = 0L
     private var pendingProgress = 0
@@ -130,6 +131,7 @@ class ProcessingService : Service() {
         updateScheduled = false
         if (!isRunning) return@Runnable
         lastNotificationAt = SystemClock.elapsedRealtime()
+        progressIsland.update(pendingProgress, pendingText)
         getSystemService(NotificationManager::class.java).notify(
             NOTIFICATION_ID,
             buildProgressNotification(pendingProgress, pendingText),
@@ -175,6 +177,7 @@ class ProcessingService : Service() {
                 acquire()
             }
         startForeground(NOTIFICATION_ID, buildProgressNotification(0, "准备处理…"))
+        progressIsland.update(0, "准备处理…")
 
         if (request == null || request.files.isEmpty()) {
             complete(TaskResult(false, "任务数据无效"))
@@ -324,11 +327,16 @@ class ProcessingService : Service() {
     }
 
     private fun complete(result: TaskResult) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { complete(result) }
+            return
+        }
         if (!isRunning) return
         isRunning = false
         processor = null
         cancelBeforeStart = false
         mainHandler.removeCallbacks(flushProgress)
+        progressIsland.hide()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -351,7 +359,7 @@ class ProcessingService : Service() {
     private fun buildProgressNotification(progress: Int, text: String) =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("音视频响度均衡处理中")
+            .setContentTitle("音视频响度均衡 · $progress%")
             .setContentText(text)
             .setProgress(100, progress, false)
             .setOngoing(true)
@@ -395,6 +403,7 @@ class ProcessingService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(flushProgress)
+        progressIsland.hide()
         if (isRunning) processor?.cancel()
         processor = null
         wakeLock?.let { if (it.isHeld) it.release() }
