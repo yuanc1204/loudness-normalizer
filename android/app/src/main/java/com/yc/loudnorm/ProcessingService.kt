@@ -355,7 +355,7 @@ class ProcessingService : Service() {
 
     private fun buildProgressNotification(progress: Int, text: String) =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_loudnorm)
+            .setSmallIcon(R.drawable.ic_launcher)
             .setColor(0xFF1DB954.toInt())
             .setContentTitle("${progress.coerceIn(0, 100)}%")
             .setContentText(text)
