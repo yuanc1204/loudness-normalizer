@@ -63,6 +63,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sbTarget: SeekBar
     private lateinit var sbStrength: SeekBar
     private lateinit var pbFile: ProgressBar
+    private lateinit var progressCard: View
+    private lateinit var progressSteps: LinearLayout
+    private lateinit var tvProgressSummary: TextView
+    private lateinit var tvProgressPercent: TextView
+    private lateinit var tvProgressEta: TextView
+    private var renderedJobs: List<JobProgress> = emptyList()
     private lateinit var cbRepair: CheckBox
     private lateinit var cbConcat: CheckBox
 
@@ -139,6 +145,16 @@ class MainActivity : AppCompatActivity() {
         sbTarget = findViewById(R.id.sbTarget)
         sbStrength = findViewById(R.id.sbStrength)
         pbFile = findViewById(R.id.pbFile)
+        progressCard = findViewById(R.id.progressCard)
+        progressSteps = findViewById(R.id.progressSteps)
+        tvProgressSummary = findViewById(R.id.tvProgressSummary)
+        tvProgressPercent = findViewById(R.id.tvProgressPercent)
+        tvProgressEta = findViewById(R.id.tvProgressEta)
+        findViewById<TextView>(R.id.toggleLog).setOnClickListener { view ->
+            val show = tvLog.visibility != View.VISIBLE
+            tvLog.visibility = if (show) View.VISIBLE else View.GONE
+            (view as TextView).text = if (show) "处理详情 ▾" else "处理详情 ▸"
+        }
         cbRepair = findViewById(R.id.cbRepair)
         cbConcat = findViewById(R.id.cbConcat)
 
@@ -214,10 +230,9 @@ class MainActivity : AppCompatActivity() {
                 if (state.running) {
                     if (!busy) setUiBusy(true)
                     pbFile.progress = state.progress
-                    tvStage.text = state.stage
+                    renderProgress(state)
                     if (tvLog.text.toString() != state.log) {
                         tvLog.text = state.log
-                        svLog.post { svLog.fullScroll(View.FOCUS_DOWN) }
                     }
                     updateStartText()
                     return@collect
@@ -230,8 +245,114 @@ class MainActivity : AppCompatActivity() {
                     picked.clear()
                 }
                 setUiBusy(false)
+                renderProgress(state)
                 refreshFileList()
                 ProcessingService.acknowledgeResult(state.runId)
+            }
+        }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun renderProgress(state: ProcessingService.ProcessingState) {
+        progressCard.visibility = View.VISIBLE
+        val result = state.result
+        val percent = if (result?.success == true) 100 else state.progress.coerceAtMost(99)
+        pbFile.progress = percent
+        tvProgressPercent.text = "$percent%"
+        val single = state.jobs.singleOrNull()
+        val index = single?.steps?.indexOf(single.phase) ?: -1
+        tvStage.text = when {
+            result?.cancelled == true -> "已取消处理"
+            result?.success == true -> "处理完成"
+            result != null -> "处理结束，部分任务未完成"
+            state.cancelRequested -> "正在取消并清理…"
+            state.jobs.isEmpty() -> "准备处理"
+            single != null -> single.phase?.label ?: "准备处理"
+            else -> "正在批量处理"
+        }
+        tvProgressSummary.text = when {
+            single != null -> single.title
+            state.jobs.isNotEmpty() -> "共 ${state.jobs.size} 项 · 已完成 ${state.jobs.count { it.finished && it.success }} 项"
+            else -> "正在读取任务信息…"
+        }
+        tvProgressEta.text = when {
+            result != null -> result.notificationText
+            state.cancelRequested -> "请稍等，正在停止任务并清理临时文件"
+            else -> buildString {
+                if (single != null && index >= 0) {
+                    append("第 ${index + 1} / ${single.steps.size} 步")
+                    val remaining = single.steps.size - index - 1
+                    append(if (remaining > 0) " · 后续还有 $remaining 步" else " · 最后一步")
+                }
+                val eta = state.stage.substringAfter(" (预估剩余", "").removeSuffix(")")
+                if (eta.isNotEmpty()) {
+                    if (isNotEmpty()) append("\n")
+                    append("预计剩余约$eta")
+                }
+            }
+        }
+        if (renderedJobs == state.jobs && result == null && !state.cancelRequested) return
+        renderedJobs = state.jobs
+        progressSteps.removeAllViews()
+        val foreground = com.google.android.material.color.MaterialColors.getColor(
+            progressSteps, com.google.android.material.R.attr.colorOnSurface,
+        )
+        val green = if (com.google.android.material.color.MaterialColors.isColorLight(foreground))
+            0xFF43D77A.toInt() else 0xFF16883F.toInt()
+        fun addRow(title: String, status: String, done: Boolean, active: Boolean, number: Int) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(9), 0, dp(9))
+            }
+            row.addView(TextView(this).apply {
+                text = if (done) "✓" else number.toString()
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setTextColor(if (active) android.graphics.Color.WHITE else if (done) green else foreground)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (active) 0xFF16883F.toInt() else
+                        androidx.core.graphics.ColorUtils.setAlphaComponent(if (done) green else foreground, 22))
+                }
+                alpha = if (done || active) 1f else 0.55f
+            }, LinearLayout.LayoutParams(dp(28), dp(28)))
+            row.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                setTextColor(foreground)
+                alpha = if (done || active) 1f else 0.55f
+                setPadding(dp(10), 0, dp(8), 0)
+                if (active) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = status
+                textSize = 12f
+                setTextColor(foreground)
+                alpha = 0.65f
+            }, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+            progressSteps.addView(row)
+        }
+        if (single != null) {
+            single.steps.forEachIndexed { stepIndex, phase ->
+                val done = single.success || stepIndex < index
+                val active = stepIndex == index && !single.finished
+                val status = when {
+                    done -> "已完成"
+                    single.finished && stepIndex == index -> single.status
+                    active && state.cancelRequested -> "取消中"
+                    active -> "进行中"
+                    else -> "待处理"
+                }
+                addRow(phase.label, status, done, active, stepIndex + 1)
+            }
+        } else {
+            state.jobs.forEachIndexed { jobIndex, job ->
+                val label = if (job.finished) job.title else
+                    "${job.title}\n${job.phase?.label ?: "等待处理"}"
+                addRow(label, if (job.finished) job.status else if (job.phase == null) "排队中" else "进行中",
+                    job.success, job.phase != null && !job.finished, jobIndex + 1)
             }
         }
     }
@@ -690,7 +811,7 @@ class MainActivity : AppCompatActivity() {
         cbConcat.isEnabled = !b && picked.count { !it.isAudio } > 1
         rvFiles.visibility = if (b || picked.isEmpty()) View.GONE else View.VISIBLE
         fileAdapter.notifyDataSetChanged()   // 重新绑定，让每行「拼接」勾选框随忙碌禁用
-        pbFile.visibility = if (b) View.VISIBLE else View.INVISIBLE
+        if (b) progressCard.visibility = View.VISIBLE
         if (b) {
             pbFile.progress = 0
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

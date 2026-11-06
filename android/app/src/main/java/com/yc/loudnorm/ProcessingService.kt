@@ -41,6 +41,7 @@ class ProcessingService : Service() {
         val cancelRequested: Boolean = false,
         val progress: Int = 0,
         val stage: String = "",
+        val jobs: List<JobProgress> = emptyList(),
         val log: String = "",
         val result: TaskResult? = null,
     )
@@ -183,6 +184,13 @@ class ProcessingService : Service() {
         }
 
         processor = VideoProcessor(applicationContext, object : ProcessingCallbacks {
+            override fun jobs(jobs: List<JobProgress>) {
+                mutableState.update { if (it.runId == currentRunId) it.copy(jobs = jobs) else it }
+                if (jobs.size > 1) {
+                    stage("已结束 ${jobs.count { it.finished }} / ${jobs.size} 项 · 正在处理 ${jobs.count { !it.finished && it.phase != null }} 项")
+                }
+            }
+
             override fun log(text: String) {
                 mutableState.update { current ->
                     if (current.runId != currentRunId) current
@@ -262,7 +270,7 @@ class ProcessingService : Service() {
     private fun enqueueProgress(progress: Int, text: String) {
         mainHandler.post {
             if (!isRunning) return@post
-            pendingProgress = maxOf(pendingProgress, progress.coerceIn(0, 100))
+            pendingProgress = maxOf(pendingProgress, progress.coerceIn(0, 99))
 
             val cleanText = if (text.contains(" (预估剩余")) text.substringBefore(" (预估剩余") else text
             val now = SystemClock.elapsedRealtime()
@@ -357,7 +365,11 @@ class ProcessingService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
             .setColor(0xFF1DB954.toInt())
-            .setContentTitle("${progress.coerceIn(0, 100)}%")
+            .setContentTitle("总进度 ${progress.coerceIn(0, 99)}%")
+            .setSubText(mutableState.value.jobs.singleOrNull()?.let { job ->
+                val index = job.steps.indexOf(job.phase)
+                if (index >= 0) "第 ${index + 1} / ${job.steps.size} 步" else "准备处理"
+            })
             .setContentText(text)
             .setProgress(100, progress, false)
             .setOngoing(true)
