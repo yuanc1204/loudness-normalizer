@@ -1773,8 +1773,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                         ),
                         "-map", "[ajoin]",
                     )
-                    preparePitch(pcm, source, totalDuration) { updateScan(.85 * it) }
-                    ui.log("  拼接音频已完成柔和降调")
+                    val pitchSummary = preparePitch(pcm, source, totalDuration) { updateScan(.85 * it) }
+                    ui.log(formatPitchSummary(pitchSummary, "拼接音频柔和降调"))
                     return@async scanAudio(pcmInput(pcm), totalDuration) { updateScan(.85 + .15 * it) }
                 }
                 scanConcatAudio(
@@ -2128,7 +2128,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         sourceArgs: List<String>,
         duration: Double,
         progress: (Double) -> Unit,
-    ) {
+    ): GentlePitch.Summary {
         val required = (duration * 44.1 * 8).toLong()
         val available = cacheDir.usableSpace
         check(available == 0L || available >= required) {
@@ -2143,10 +2143,28 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         check(ReturnCode.isSuccess(decode.returnCode) && file.length() > 0) {
             "无法解码降调音频，请检查音轨和剩余存储空间"
         }
-        GentlePitch().process(file) { fraction ->
+        return GentlePitch().process(file) { fraction ->
             throwIfCancelled()
             progress(.2 + .8 * fraction)
         }
+    }
+
+    private fun formatPitchSummary(summary: GentlePitch.Summary, prefix: String): String {
+        if (summary.shiftedSeconds < 0.1 || summary.maxSemitones < 0.05) {
+            return "  $prefix：未检测到偏高人声，保持原音调"
+        }
+        val sec = summary.shiftedSeconds
+        val durationText = if (sec >= 60.0) {
+            val whole = sec.toLong()
+            "${whole / 60}分${whole % 60}秒"
+        } else {
+            String.format(java.util.Locale.US, "%.1f 秒", sec)
+        }
+        val avgText = String.format(java.util.Locale.US, "%.1f", summary.avgSemitones)
+        val maxText = String.format(java.util.Locale.US, "%.1f", summary.maxSemitones)
+        val hzText = kotlin.math.round(summary.avgSourceHz).toInt()
+        return "  $prefix：降调约 $durationText（占比 ${summary.shiftedPercent}%），" +
+            "平均降 $avgText 半音、最高 $maxText 半音（原偏高人声均频约 $hzText Hz）"
     }
 
     private fun processInput(
@@ -2166,10 +2184,10 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             val remaining = if (pcm == null) ui else {
                 ui.stage(ProcessingPhase.PITCH, "正在柔和降调…")
                 // 补齐原音轨相对画面的起始延迟，裸 PCM 本身不携带时间戳。
-                preparePitch(pcm, listOf(
+                val pitchSummary = preparePitch(pcm, listOf(
                     "-i", input(), "-map", "0:a:0", "-af", "aresample=44100:async=1:first_pts=0",
                 ), duration) { ui.progress(.55 * it) }
-                ui.log("  已完成柔和降调")
+                ui.log(formatPitchSummary(pitchSummary, "柔和降调"))
                 JobUi(ui.log, ui.stage, ui.plan) { ui.progress(.55 + .45 * it) }
             }
             return normalizeInput(input, pcm, name, duration, target, strength, fastMode, remaining, isAudio, audioBitrate)

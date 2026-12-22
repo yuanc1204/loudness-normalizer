@@ -26,8 +26,10 @@ class GentlePitchTest {
             val original = tone(hz, 275000)
             val file = folder.newFile()
             file.writeBytes(original)
-            GentlePitch().process(file) {}
+            val summary = GentlePitch().process(file) {}
             assertArrayEquals(original, file.readBytes())
+            assertEquals(0.0, summary.shiftedSeconds, 0.0)
+            assertEquals(0.0, summary.maxSemitones, 0.0)
         }
     }
 
@@ -36,12 +38,16 @@ class GentlePitchTest {
         val frames = 440100
         file.writeBytes(tone(700, frames))
         var progress = 0.0
-        GentlePitch().process(file) {
+        val summary = GentlePitch().process(file) {
             assertTrue(it > progress && it <= 1.0)
             progress = it
         }
         assertEquals(1.0, progress, 0.0)
         assertEquals(frames * 8L, file.length())
+        assertTrue(summary.shiftedPercent >= 90)
+        assertTrue(summary.avgSemitones in 3.5..4.5)
+        assertTrue(summary.maxSemitones >= summary.avgSemitones)
+        assertTrue(summary.avgSourceHz in 650.0..750.0)
         val data = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
         var previous = 0f
         var crossings = 0

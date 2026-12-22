@@ -17,10 +17,23 @@ internal class GentlePitch {
         private val semitones = doubleArrayOf(0.0, 1.0, 2.0, 3.0, 4.0, 4.5)
     }
 
+    data class Summary(
+        val totalSeconds: Double,
+        val shiftedSeconds: Double,
+        val avgSemitones: Double,
+        val maxSemitones: Double,
+        val avgSourceHz: Double,
+    ) {
+        val shiftedPercent: Int
+            get() = if (totalSeconds > 0.0) {
+                ((shiftedSeconds / totalSeconds) * 100.0).roundToInt().coerceIn(0, 100)
+            } else 0
+    }
+
     private val detector = PitchDetector()
 
     /** 保留未修改的前后文，跨块沿用同一读取位置，输出帧数始终等于输入帧数。 */
-    fun process(file: File, progress: (Double) -> Unit) {
+    fun process(file: File, progress: (Double) -> Unit): Summary {
         RandomAccessFile(file, "rw").use { pcm ->
             val length = pcm.length()
             require(length > 0 && length % FRAME_BYTES == 0L) { "柔和降调未取得完整音频" }
@@ -33,6 +46,10 @@ internal class GentlePitch {
             val samples = bytes.asFloatBuffer()
             var position = 0L
             var buffered = PAD
+            var shiftedSamples = 0L
+            var weightedShiftSum = 0.0
+            var weightedLogHzSum = 0.0
+            var maxSemitones = 0.0
             while (position < total) {
                 val count = min(STEP.toLong(), total - position).toInt()
                 val frames = count + 2 * PAD
@@ -45,6 +62,20 @@ internal class GentlePitch {
                 source.fill(0f, (buffered + take) * 2, frames * 2)
 
                 val curves = curves(detector.analyse(source, frames))
+                var sampleIndex = 0
+                while (sampleIndex < count) {
+                    val stepSamples = min(HOP, count - sampleIndex)
+                    val rate = curves.at(curves.rate, sampleIndex)
+                    val shiftSemitones = if (rate < 0.99999) -12.0 * log2(rate) else 0.0
+                    if (shiftSemitones >= 0.05) {
+                        val sourceHz = curves.at(curves.typical, sampleIndex).coerceIn(190.0, 1150.0)
+                        shiftedSamples += stepSamples
+                        weightedShiftSum += shiftSemitones * stepSamples
+                        weightedLogHzSum += ln(sourceHz) * stepSamples
+                        if (shiftSemitones > maxSemitones) maxSemitones = shiftSemitones
+                    }
+                    sampleIndex += stepSamples
+                }
                 source.copyInto(filtered, endIndex = frames * 2)
                 if (curves.amount.any { it > 0 }) soften(filtered, frames, curves, band)
                 samples.rewind()
@@ -58,6 +89,13 @@ internal class GentlePitch {
                     source.copyInto(source, 0, count * 2, (count + buffered) * 2)
                 }
             }
+            return Summary(
+                totalSeconds = total / 44100.0,
+                shiftedSeconds = shiftedSamples / 44100.0,
+                avgSemitones = if (shiftedSamples > 0L) weightedShiftSum / shiftedSamples else 0.0,
+                maxSemitones = maxSemitones,
+                avgSourceHz = if (shiftedSamples > 0L) exp(weightedLogHzSum / shiftedSamples) else 0.0,
+            )
         }
     }
 
@@ -78,7 +116,12 @@ internal class GentlePitch {
         }
     }
 
-    private class Curves(val amount: DoubleArray, val rate: DoubleArray, val period: DoubleArray) {
+    private class Curves(
+        val amount: DoubleArray,
+        val rate: DoubleArray,
+        val period: DoubleArray,
+        val typical: DoubleArray,
+    ) {
         fun at(values: DoubleArray, sample: Int): Double {
             val pos = sample + PAD - 2 * HOP
             val k = pos / HOP
@@ -112,7 +155,7 @@ internal class GentlePitch {
             val shift = semitones[j - 1] + u * (semitones[j] - semitones[j - 1])
             rate[i] = 2.0.pow(-shift * amount[i] / 12)
         }
-        return Curves(amount, rate, period)
+        return Curves(amount, rate, period, typical)
     }
 
     /** 3–8 kHz 二阶 Butterworth 带通，正反向各滤一次，轻微削弱高音中的刺耳部分。 */
