@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 底部导航 -->
+    <string name="nav_process">处理</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- 主页面 -->
+    <string name="home_title">音视频响度均衡</string>
+    <string name="home_subtitle">自动拉平忽大忽小的声音，支持视频与纯音频</string>
+    <string name="btn_pick_media">选择视频或音频</string>
+    <string name="pick_share_hint">也可从 Telegram 等应用直接分享音视频进来</string>
+    <string name="selected_none">未选择文件</string>
+    <string name="selected_both">已选 %1$d 个视频、%2$d 个音频</string>
+    <string name="selected_videos">已选 %1$d 个视频</string>
+    <string name="selected_audios">已选 %1$d 个音频</string>
+    <string name="btn_add_more">+ 添加</string>
+    <string name="btn_clear_files">清空</string>
+    <string name="files_hint">点缩略图裁剪或选封面，点右侧铅笔重命名</string>
+    <string name="concat_all_label">全部拼接成一个视频（拖动排序）</string>
+    <string name="desc_concat_help">视频拼接说明</string>
+
+    <!-- 文件列表项 -->
+    <string name="badge_trim">裁剪</string>
+    <string name="item_concat">拼接</string>
+    <string name="desc_drag_sort">拖动排序</string>
+    <string name="desc_video_preview">视频预览图</string>
+    <string name="desc_rename_output">重命名成品</string>
+    <string name="desc_remove_file">移除文件</string>
+    <string name="meta_audio">音频 · 输出为 M4A</string>
+    <string name="meta_video_full">视频 · 完整保留</string>
+    <string name="meta_video_cover">视频 · 已选封面</string>
+    <string name="meta_video_trimmed">已裁剪 %1$d 段 · %2$s</string>
+    <string name="meta_video_trimmed_cover">已裁剪 %1$d 段 · %2$s · 已选封面</string>
+    <string name="desc_audio_item">音频 %1$s</string>
+    <string name="desc_trim_item">裁剪 %1$s</string>
+    <string name="fallback_media_name">媒体文件%1$d</string>
+    <string name="fallback_shared_name">分享的媒体%1$d</string>
+
+    <!-- 模式与参数 -->
+    <string name="mode_loudnorm">响度均衡</string>
+    <string name="mode_repair">仅修复卡顿</string>
+    <string name="label_loudness_params">响度参数</string>
+    <string name="param_summary">%1$d LUFS · 力度 %2$d%%</string>
+    <string name="toggle_fine_tune">微调</string>
+    <string name="toggle_collapse">收起</string>
+    <string name="desc_toggle_params">展开或收起参数微调</string>
+    <string name="preset_soft">轻柔 -20</string>
+    <string name="preset_standard">标准 -18</string>
+    <string name="preset_loud">较响 -14</string>
+    <string name="label_target_lufs">目标响度：%1$d LUFS</string>
+    <string name="label_strength">均衡力度：%1$d%%</string>
+    <string name="desc_target_help">目标响度说明</string>
+    <string name="desc_strength_help">均衡力度说明</string>
+    <string name="label_gentle_pitch">柔和降调</string>
+    <string name="desc_gentle_pitch_short">自动降低偏高的人声音调，再均衡响度</string>
+    <string name="desc_gentle_pitch_help">柔和降调说明</string>
+    <string name="repair_mode_hint">修复因封装或时间轴异常导致的拖动失败、音画不同步与局部卡顿；通常几秒完成且画质无损。</string>
+    <string name="desc_repair_help">修复模式说明</string>
+
+    <!-- 帮助弹窗 -->
+    <string name="dialog_got_it">知道了</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="dialog_save">保存</string>
+    <string name="dialog_done">完成</string>
+    <string name="help_target_title">目标响度</string>
+    <string name="help_target_msg">成品的平均听感响度，默认 -18 LUFS。数值越接近 0，声音越响。</string>
+    <string name="help_pitch_title">柔和降调</string>
+    <string name="help_pitch_msg">先自动降低偏高的人声音调，再均衡响度。尽量保留低音和语调起伏。音乐或多人同时说话时可能误判。开启后处理时间和临时存储用量会增加。</string>
+    <string name="help_strength_title">均衡力度</string>
+    <string name="help_strength_msg">控制小声音段向目标响度靠近的程度。85% 能明显改善忽大忽小，同时保留一些自然起伏；100% 更平整。</string>
+    <string name="help_concat_title">视频拼接</string>
+    <string name="help_concat_msg">仅对视频生效。勾选后，参与拼接的视频会按列表顺序合成一个文件；可拖动调整顺序。音频不会加入视频拼接。</string>
+    <string name="help_repair_title">仅修复播放卡顿</string>
+    <string name="help_repair_msg">可修复因封装或时间轴异常造成的拖动失败、音画不同步、局部卡顿；如果原始画面数据本身已经损坏，则无法修复。通常几秒完成且画质无损。选择纯音频时不可用。</string>
+
+    <!-- 主操作与进度 -->
+    <string name="btn_start_process">开始处理</string>
+    <string name="btn_start_repair">开始修复</string>
+    <string name="btn_concat_normalize">拼接并均衡</string>
+    <string name="btn_concat_repair">拼接并修复</string>
+    <string name="btn_cancel_process">取消处理</string>
+    <string name="btn_cancelling">正在取消…</string>
+    <string name="label_total_progress">总进度</string>
+    <string name="stage_preparing">准备处理</string>
+    <string name="stage_preparing_ellipsis">准备处理…</string>
+    <string name="stage_cancelling">正在取消并清理…</string>
+    <string name="stage_cancelled">已取消处理</string>
+    <string name="stage_done">处理完成</string>
+    <string name="stage_partial_fail">处理结束，部分任务未完成</string>
+    <string name="stage_batch">正在批量处理</string>
+    <string name="summary_loading">正在读取任务信息…</string>
+    <string name="summary_batch">共 %1$d 项 · 已完成 %2$d 项</string>
+    <string name="eta_cancelling">请稍等，正在停止任务并清理临时文件</string>
+    <string name="eta_step_remaining">第 %1$d / %2$d 步 · 后续还有 %3$d 步</string>
+    <string name="eta_step_last">第 %1$d / %2$d 步 · 最后一步</string>
+    <string name="eta_remaining_prefix">预计剩余约 %1$s</string>
+    <string name="eta_min_sec">%1$d分%2$d秒</string>
+    <string name="eta_sec">%1$d秒</string>
+    <string name="status_done">已完成</string>
+    <string name="status_cancelling">取消中</string>
+    <string name="status_running">进行中</string>
+    <string name="status_pending">待处理</string>
+    <string name="status_queued">排队中</string>
+    <string name="status_waiting">等待处理</string>
+    <string name="status_cancelled">已取消</string>
+    <string name="status_failed">处理失败</string>
+    <string name="log_toggle_collapsed">处理详情 ▸</string>
+    <string name="log_toggle_expanded">处理详情 ▾</string>
+    <string name="log_busy_share">正在处理中，请稍后再分享新文件。</string>
+    <string name="log_start_failed">任务启动失败：%1$s</string>
+    <string name="unknown_error">未知错误</string>
+
+    <!-- 完成操作 -->
+    <string name="btn_play_output">播放成品</string>
+    <string name="btn_share_output">分享成品</string>
+    <string name="btn_share_all">分享全部（%1$d 个）</string>
+    <string name="chooser_play_output">播放成品</string>
+    <string name="chooser_share_output">分享成品</string>
+    <string name="toast_no_player">未找到可播放该文件的应用</string>
+    <string name="toast_no_share_app">未找到可分享的应用</string>
+    <string name="desc_play_item">播放 %1$s</string>
+    <string name="desc_share_item">分享 %1$s</string>
+
+    <!-- 重命名与权限弹窗 -->
+    <string name="rename_title">修改成品名称</string>
+    <string name="rename_hint">成品名称</string>
+    <string name="rename_err_empty">名称不能为空</string>
+    <string name="rename_err_tab">制表符</string>
+    <string name="rename_err_newline">换行符</string>
+    <string name="rename_err_cr">回车符</string>
+    <string name="rename_err_forbidden">不能包含符号「%1$s」</string>
+    <string name="rename_err_trailing_dot">名称不能以符号「.」结尾</string>
+    <string name="trim_error_title">无法裁剪</string>
+    <string name="trim_error_msg">没有读到有效的视频时长，或视频太短。</string>
+    <string name="perm_hidden_title">允许写入隐藏文件夹</string>
+    <string name="perm_hidden_msg">Android 不允许相册接口创建点号开头的文件夹。请开启“所有文件访问权限”，才能把成品直接保存到 Movies/.响度均衡。</string>
+    <string name="perm_hidden_go">去开启</string>
+    <string name="perm_hidden_denied_title">没有存储权限</string>
+    <string name="perm_hidden_denied_msg">未获得权限，无法写入真正的 Movies/.响度均衡 隐藏文件夹。你可以关闭“保存到隐藏文件夹”后保存到普通文件夹。</string>
+    <string name="storage_low_title">存储空间不足</string>
+    <string name="storage_low_msg">本次处理预计至少需要 %1$s 可用空间，当前约有 %2$s。请清理空间后再试。</string>
+
+    <!-- 设置页 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_save_section">保存位置</string>
+    <string name="settings_save_rules">默认分类保存：视频在 Movies/响度均衡，音频在 Music/响度均衡。选择自定义文件夹后，所有成品都保存到所选目录。</string>
+    <string name="settings_choose_folder">选择文件夹</string>
+    <string name="settings_reset_folder">恢复默认</string>
+    <string name="settings_hide_title">保存到隐藏文件夹 Movies/.响度均衡</string>
+    <string name="settings_hide_desc">仅在未选择自定义文件夹时生效；需 Android 11+ 和所有文件访问权限。</string>
+    <string name="settings_hide_unsupported">隐藏文件夹（需要 Android 11 或更高版本）</string>
+    <string name="settings_loc_custom">当前：自定义文件夹（%1$s）</string>
+    <string name="settings_loc_custom_fallback">已选择的文件夹</string>
+    <string name="settings_loc_hidden">当前：Movies/.响度均衡（隐藏文件夹）</string>
+    <string name="settings_loc_default">当前：默认位置（Movies / Music）</string>
+    <string name="settings_perf_section">处理与性能</string>
+    <string name="settings_threads_title">并行处理线程数</string>
+    <string name="settings_threads_desc">同时处理的任务数（默认 3，范围 1～8）；开启柔和降调时固定为 1。</string>
+    <string name="settings_fast_title">快速音频编码</string>
+    <string name="settings_fast_desc">使用更快的 AAC 编码方式，可能轻微降低音质。默认开启。</string>
+    <string name="settings_bg_title">后台全速运行</string>
+    <string name="settings_bg_desc">允许“无限制电池”后，切到后台时更不容易被省电策略降速。</string>
+    <string name="settings_bg_enable">去开启</string>
+    <string name="settings_bg_allowed">已允许</string>
+    <string name="settings_notif_section">通知与进度</string>
+    <string name="settings_live_title">状态栏实时进度（系统灵动岛）</string>
+    <string name="settings_live_desc">Android 16 及支持实时通知的系统可在状态栏胶囊显示百分比；不支持时显示普通进度通知。</string>
+    <string name="settings_live_btn">系统实时通知设置</string>
+    <string name="settings_lang_section">语言 / Language</string>
+    <string name="settings_lang_desc">默认使用中文，切换后立即生效。</string>
+    <string name="settings_lang_zh">中文</string>
+    <string name="settings_lang_en">English</string>
+
+    <!-- 视频裁剪弹窗 -->
+    <string name="clip_title">裁剪：%1$s</string>
+    <string name="clip_preview_desc">视频裁剪预览</string>
+    <string name="clip_frame_desc">当前时间点的视频画面</string>
+    <string name="clip_loading_preview">正在载入预览…</string>
+    <string name="clip_generating_preview">正在生成预览…</string>
+    <string name="clip_frame_unavailable">无法取得此位置画面，可尝试点播放</string>
+    <string name="clip_set_cover">此帧设为封面</string>
+    <string name="clip_cover_selected">已选成品封面：%1$s（快速取附近关键帧）</string>
+    <string name="clip_cover_none">未自选封面</string>
+    <string name="clip_timeline_desc">裁剪时间轴，可拖动定位</string>
+    <string name="clip_guide">拖动时间轴定位。在不需要范围的两端分别点“分割”，再点蓝色片段并删除。</string>
+    <string name="clip_legend">绿色＝保留　蓝色＝当前片段　暗红＝已删除</string>
+    <string name="clip_summary_kept">保留 %1$d 段，共 %2$s</string>
+    <string name="clip_summary_current">　当前：%1$s～%2$s</string>
+    <string name="clip_summary_deleted">　当前位置已删除</string>
+    <string name="clip_play">播放</string>
+    <string name="clip_pause">暂停</string>
+    <string name="clip_unplayable">无法播放</string>
+    <string name="clip_split">分割</string>
+    <string name="clip_delete">删除选中段</string>
+    <string name="clip_undo">撤销</string>
+    <string name="clip_reset">全部恢复</string>
+    <string name="clip_toast_loading">视频仍在载入，请稍候</string>
+    <string name="clip_toast_cover_deleted">已删除位置不能设为封面</string>
+    <string name="clip_toast_cover_ok">已选择此位置，成品将快速采用附近关键帧</string>
+    <string name="clip_toast_split_inside">请把分割点放在片段内部</string>
+    <string name="clip_toast_select_segment">请先点选要删除的片段</string>
+    <string name="clip_toast_keep_one">至少要保留一段；整段不要可在主列表点 ×</string>
+    <string name="clip_toast_keep_one_short">至少要保留一段视频</string>
+    <string name="clip_toast_frame_fallback">动态播放不可用，已切换为逐帧预览</string>
+
+    <!-- 后台处理与通知 -->
+    <string name="phase_prepare">准备素材</string>
+    <string name="phase_compose">处理画面与封面</string>
+    <string name="phase_join">拼接视频</string>
+    <string name="phase_pitch">柔和降调</string>
+    <string name="phase_scan">扫描响度</string>
+    <string name="phase_render">合成画面与处理音频</string>
+    <string name="phase_export">生成并保存成品</string>
+    <string name="phase_save">保存成品</string>
+    <string name="notif_channel_progress">音视频处理进度</string>
+    <string name="notif_channel_progress_desc">音视频响度均衡的后台处理进度</string>
+    <string name="notif_channel_complete">处理完成提醒</string>
+    <string name="notif_channel_complete_desc">音视频处理完成时弹出提醒</string>
+    <string name="notif_title_progress">总进度 %1$d%%</string>
+    <string name="notif_step_subtext">第 %1$d / %2$d 步</string>
+    <string name="notif_action_cancel">取消</string>
+    <string name="notif_complete_ok">音视频处理完成</string>
+    <string name="notif_complete_fail">音视频处理失败</string>
+    <string name="notif_complete_ok_text">成品已保存</string>
+    <string name="notif_complete_fail_text">请打开 App 查看日志</string>
+    <string name="proc_no_media">没有可处理的音视频</string>
+    <string name="proc_concat_job">拼接 %1$d 个视频</string>
+    <string name="proc_mode_pitch">逐个降调并均衡…</string>
+    <string name="proc_mode_single">逐个处理中…</string>
+    <string name="proc_mode_parallel">并行处理中（最多 %1$d 个同时）…</string>
+    <string name="proc_cancelled_log">已取消处理，未完成的成品和缓存已删除。</string>
+    <string name="proc_cancelled_summary">处理已取消</string>
+    <string name="proc_batch_done">全部完成：成功 %1$d 个，失败 %2$d 个，总耗时 %3$s。</string>
+    <string name="proc_batch_summary">成功 %1$d 个，失败 %2$d 个</string>
+    <string name="proc_saved_custom">成品已保存到设置的自定义文件夹。</string>
+    <string name="proc_saved_hidden">成品在 Movies/%1$s 文件夹里。</string>
+    <string name="proc_saved_audio">成品在 Music/响度均衡 文件夹里。</string>
+    <string name="proc_saved_video">成品在 Movies/响度均衡 文件夹里。</string>
+    <string name="proc_saved_mixed">视频在 Movies/响度均衡，音频在 Music/响度均衡。</string>
+    <string name="proc_scanning">正在扫描中，请稍等</string>
+    <string name="proc_pitching">正在柔和降调…</string>
+    <string name="proc_scanning_stage">扫描响度…</string>
+    <string name="proc_exporting">生成并保存…</string>
+    <string name="proc_saving">保存成品…</string>
+    <string name="proc_cost_time">  耗时 %1$s</string>
+    <string name="proc_gen_time">  生成用时 %1$s</string>
+    <string name="proc_export_time">  一次导出用时 %1$s</string>
+    <string name="proc_normalized_info">  音频已自动均衡（%1$d 段，其中 %2$d 段有调整）</string>
+    <string name="proc_final_lufs">  均衡后最终响度：%1$.2f LUFS</string>
+    <string name="proc_pitch_none">  %1$s：未检测到偏高人声，保持原音调</string>
+    <string name="proc_pitch_stats">  %1$s：降调约 %2$s（占比 %3$d%%），平均降 %4$s 半音、最高 %5$s 半音（原偏高人声均频约 %6$d Hz）</string>
+    <string name="proc_pitch_prefix_single">柔和降调</string>
+    <string name="proc_pitch_prefix_concat">拼接音频柔和降调</string>
+    <string name="proc_sec_fmt">%1$.1f 秒</string>
+    <string name="proc_min_sec_fmt">%1$d分%2$d秒</string>
+    <string name="proc_failed_prefix">  失败：%1$s</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="movies_hidden" path="Movies/.响度均衡/" />
+    <external-path name="external_files" path="." />
+</paths>

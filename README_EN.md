@@ -12,15 +12,15 @@ If Android blocks the installation, follow the system prompt to allow your brows
 ## Features
 
 - Import multiple videos or audio files, or share media directly from Telegram and other apps
-- Segment-based loudness normalization with adjustable target loudness and strength
-- Android defaults to -18 LUFS. Select **Gentle pitch reduction** (`柔和降调`) to lower high-pitched voices before normalization.
-- Copy the original video stream when no trimming is required, avoiding video re-encoding
-- Preview, split, remove, reorder, and concatenate video segments
-- Pick a cover thumbnail for the generated video without re-encoding the full video when no other visual edits are needed
-- Rename the generated video by tapping its title
+- Segment-based loudness normalization with **Soft / Standard / Loud** presets plus expandable fine-tuning sliders
+- Android defaults to -18 LUFS. Toggle **Gentle pitch reduction** (`柔和降调`) to lower high-pitched voices before normalization, with detailed stats shown in processing logs
+- Copy the original video stream when no trimming is required, plus a lossless **Repair playback stutter** mode
+- Preview, split, remove, reorder, and concatenate video segments, and pick a cover thumbnail
+- Rename generated video or audio outputs via the edit button on each row
+- Play or share finished outputs directly from the completion card (single or batch share)
+- Bottom navigation bar with **Process** and **Settings** tabs, customizable parallel job count (default 3, range 1–8), custom output folder support, and Chinese / English language switching (default Chinese)
 - Export audio as M4A while preserving the source bitrate where possible to avoid unnecessary file-size growth
-- Background processing, progress notifications, cancellation, and cleanup of incomplete files
-- Custom output-folder support
+- Background processing, live status-bar progress notifications, cancellation, incomplete-file cleanup, and Day/Night theming
 
 ## Screenshots
 
@@ -34,27 +34,29 @@ If Android blocks the installation, follow the system prompt to allow your brows
 ## Android
 
 1. Download the APK from the [latest release](https://github.com/yuanc1204/loudness-normalizer/releases/latest), install it, and open **Loudness Normalizer** (`响度均衡`).
-2. Tap **Select video or audio**. Media can also be shared directly to the app from Telegram and other apps.
-3. Adjust the target loudness and normalization strength if needed; the defaults work well for most recordings.
-4. Tap a video thumbnail to trim it or choose a frame for the generated video's cover. Multiple videos can also be selected and reordered for concatenation.
-5. Start processing and wait for scanning and output generation to finish. Source files are never modified.
+2. Tap **Select video or audio**, or share media directly to the app from Telegram and other apps.
+3. Choose between **Normalize** and **Repair**. The default **Standard -18** (-18 LUFS, 85% strength) works well for most recordings; expand **Fine-tune** to adjust sliders manually.
+4. Tap a video thumbnail to trim it or choose a cover frame, tap the pencil icon to rename outputs, and drag/check multiple videos to concatenate them.
+5. Tap **Start processing** at the bottom. When finished, play or share outputs directly from the progress card. Source files are never modified.
 
-Default output locations:
+Output locations and settings (bottom-right **Settings** tab):
 
 - Videos: `Movies/响度均衡`
 - Audio: `Music/响度均衡`
-- A custom folder can be selected in Settings
-- On Android 11 and later, videos can optionally be stored in the hidden folder `Movies/.响度均衡`
+- Optionally choose a custom folder, or store videos in the hidden folder `Movies/.响度均衡` on Android 11+
+- Customize parallel worker count (default `3`, range `1–8`; fixed to `1` when gentle pitch reduction is enabled)
+
+For more details, see [安卓使用说明.txt](安卓使用说明.txt).
 
 ### Build for development
 
-Requirements: JDK 17 and Android SDK 34. Run from the `android` directory:
+Requirements: JDK 17/21 and Android SDK 34. Run from the `android` directory:
 
 ```powershell
 .\gradlew.bat assembleDebug --no-daemon
 ```
 
-The debug APK is generated at:
+Debug builds use a separate package ID (`com.yc.loudnorm.media.debug`) and app label (`响度均衡 Test`) so they can be installed alongside the release app. The debug APK is generated at:
 
 ```text
 android/app/build/outputs/apk/debug/app-debug.apk

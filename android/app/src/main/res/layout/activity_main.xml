@@ -38,7 +38,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="音视频响度均衡"
+                        android:text="@string/home_title"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="22sp"
                         android:textStyle="bold" />
@@ -47,7 +47,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="自动拉平忽大忽小的声音，支持视频与纯音频"
+                        android:text="@string/home_subtitle"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
 
@@ -80,7 +80,7 @@
                                     android:id="@+id/btnPick"
                                     android:layout_width="wrap_content"
                                     android:layout_height="48dp"
-                                    android:text="选择视频或音频"
+                                    android:text="@string/btn_pick_media"
                                     android:textSize="15sp"
                                     app:icon="@drawable/ic_add_media"
                                     app:iconPadding="6dp" />
@@ -89,7 +89,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="10dp"
-                                    android:text="也可从 Telegram 等应用直接分享音视频进来"
+                                    android:text="@string/pick_share_hint"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -113,7 +113,7 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
-                                        android:text="未选择文件"
+                                        android:text="@string/selected_none"
                                         android:textColor="?attr/colorOnSurface"
                                         android:textSize="14sp"
                                         android:textStyle="bold" />
@@ -127,7 +127,7 @@
                                         android:insetBottom="0dp"
                                         android:minWidth="0dp"
                                         android:paddingHorizontal="10dp"
-                                        android:text="+ 添加"
+                                        android:text="@string/btn_add_more"
                                         android:textSize="13sp" />
 
                                     <com.google.android.material.button.MaterialButton
@@ -139,7 +139,7 @@
                                         android:insetBottom="0dp"
                                         android:minWidth="0dp"
                                         android:paddingHorizontal="10dp"
-                                        android:text="清空"
+                                        android:text="@string/btn_clear_files"
                                         android:textColor="?attr/colorOnSurfaceVariant"
                                         android:textSize="13sp" />
                                 </LinearLayout>
@@ -149,7 +149,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="点缩略图裁剪或选封面，点右侧铅笔重命名"
+                                    android:text="@string/files_hint"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
 
@@ -186,7 +186,7 @@
                                             android:layout_width="0dp"
                                             android:layout_height="wrap_content"
                                             android:layout_weight="1"
-                                            android:text="全部拼接成一个视频（拖动排序）"
+                                            android:text="@string/concat_all_label"
                                             android:textSize="13sp" />
 
                                         <ImageButton
@@ -194,7 +194,7 @@
                                             android:layout_width="40dp"
                                             android:layout_height="40dp"
                                             android:background="?attr/selectableItemBackgroundBorderless"
-                                            android:contentDescription="视频拼接说明"
+                                            android:contentDescription="@string/desc_concat_help"
                                             android:padding="10dp"
                                             android:scaleType="centerInside"
                                             android:src="@drawable/ic_info_outline"
@@ -238,7 +238,7 @@
                                     android:layout_weight="1"
                                     android:insetTop="0dp"
                                     android:insetBottom="0dp"
-                                    android:text="响度均衡"
+                                    android:text="@string/mode_loudnorm"
                                     android:textSize="14sp" />
 
                                 <com.google.android.material.button.MaterialButton
@@ -249,7 +249,7 @@
                                     android:layout_weight="1"
                                     android:insetTop="0dp"
                                     android:insetBottom="0dp"
-                                    android:text="仅修复卡顿"
+                                    android:text="@string/mode_repair"
                                     android:textSize="14sp" />
                             </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -274,7 +274,7 @@
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="响度参数"
+                                        android:text="@string/label_loudness_params"
                                         android:textColor="?attr/colorOnSurface"
                                         android:textSize="14sp"
                                         android:textStyle="bold" />
@@ -295,7 +295,7 @@
                                         android:id="@+id/tvToggleParams"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="微调"
+                                        android:text="@string/toggle_fine_tune"
                                         android:textColor="?attr/colorPrimary"
                                         android:textSize="13sp" />
 
@@ -304,7 +304,7 @@
                                         android:layout_width="20dp"
                                         android:layout_height="20dp"
                                         android:layout_marginStart="2dp"
-                                        android:contentDescription="展开或收起参数微调"
+                                        android:contentDescription="@string/desc_toggle_params"
                                         android:src="@drawable/ic_expand_more"
                                         app:tint="?attr/colorPrimary" />
                                 </LinearLayout>
@@ -323,7 +323,7 @@
                                         style="@style/Widget.Material3.Chip.Filter"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="轻柔 -20" />
+                                        android:text="@string/preset_soft" />
 
                                     <com.google.android.material.chip.Chip
                                         android:id="@+id/chipPresetStandard"
@@ -331,14 +331,14 @@
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
                                         android:checked="true"
-                                        android:text="标准 -18" />
+                                        android:text="@string/preset_standard" />
 
                                     <com.google.android.material.chip.Chip
                                         android:id="@+id/chipPresetLoud"
                                         style="@style/Widget.Material3.Chip.Filter"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="较响 -14" />
+                                        android:text="@string/preset_loud" />
                                 </com.google.android.material.chip.ChipGroup>
 
                                 <!-- 精细滑块区（默认折叠） -->
@@ -370,7 +370,7 @@
                                             android:layout_width="40dp"
                                             android:layout_height="40dp"
                                             android:background="?attr/selectableItemBackgroundBorderless"
-                                            android:contentDescription="目标响度说明"
+                                            android:contentDescription="@string/desc_target_help"
                                             android:padding="10dp"
                                             android:scaleType="centerInside"
                                             android:src="@drawable/ic_info_outline"
@@ -405,7 +405,7 @@
                                             android:layout_width="40dp"
                                             android:layout_height="40dp"
                                             android:background="?attr/selectableItemBackgroundBorderless"
-                                            android:contentDescription="均衡力度说明"
+                                            android:contentDescription="@string/desc_strength_help"
                                             android:padding="10dp"
                                             android:scaleType="centerInside"
                                             android:src="@drawable/ic_info_outline"
@@ -443,7 +443,7 @@
                                         <TextView
                                             android:layout_width="wrap_content"
                                             android:layout_height="wrap_content"
-                                            android:text="柔和降调"
+                                            android:text="@string/label_gentle_pitch"
                                             android:textColor="?attr/colorOnSurface"
                                             android:textSize="14sp"
                                             android:textStyle="bold" />
@@ -452,7 +452,7 @@
                                             android:layout_width="wrap_content"
                                             android:layout_height="wrap_content"
                                             android:layout_marginTop="2dp"
-                                            android:text="自动降低偏高的人声音调，再均衡响度"
+                                            android:text="@string/desc_gentle_pitch_short"
                                             android:textColor="?attr/colorOnSurfaceVariant"
                                             android:textSize="12sp" />
                                     </LinearLayout>
@@ -462,7 +462,7 @@
                                         android:layout_width="40dp"
                                         android:layout_height="40dp"
                                         android:background="?attr/selectableItemBackgroundBorderless"
-                                        android:contentDescription="柔和降调说明"
+                                        android:contentDescription="@string/desc_gentle_pitch_help"
                                         android:padding="10dp"
                                         android:scaleType="centerInside"
                                         android:src="@drawable/ic_info_outline"
@@ -489,7 +489,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="修复因封装或时间轴异常导致的拖动失败、音画不同步与局部卡顿；通常几秒完成且画质无损。"
+                                    android:text="@string/repair_mode_hint"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="13sp" />
 
@@ -498,7 +498,7 @@
                                     android:layout_width="40dp"
                                     android:layout_height="40dp"
                                     android:background="?attr/selectableItemBackgroundBorderless"
-                                    android:contentDescription="修复模式说明"
+                                    android:contentDescription="@string/desc_repair_help"
                                     android:padding="10dp"
                                     android:scaleType="centerInside"
                                     android:src="@drawable/ic_info_outline"
@@ -551,7 +551,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="总进度"
+                                    android:text="@string/label_total_progress"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="13sp" />
 
@@ -587,6 +587,57 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
                                 android:orientation="vertical" />
+
+                            <!-- 完成后直接播放 / 分享成品 -->
+                            <LinearLayout
+                                android:id="@+id/outputActionsGroup"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <View
+                                    android:layout_width="match_parent"
+                                    android:layout_height="1dp"
+                                    android:layout_marginBottom="12dp"
+                                    android:background="?attr/colorOutlineVariant" />
+
+                                <LinearLayout
+                                    android:id="@+id/outputListContainer"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="vertical" />
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:orientation="horizontal">
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/btnOpenOutput"
+                                        style="@style/Widget.Material3.Button.TonalButton"
+                                        android:layout_width="0dp"
+                                        android:layout_height="46dp"
+                                        android:layout_marginEnd="8dp"
+                                        android:layout_weight="1"
+                                        android:text="@string/btn_play_output"
+                                        android:textSize="14sp"
+                                        app:icon="@drawable/ic_play_arrow"
+                                        app:iconGravity="textStart" />
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/btnShareOutput"
+                                        android:layout_width="0dp"
+                                        android:layout_height="46dp"
+                                        android:layout_weight="1"
+                                        android:text="@string/btn_share_output"
+                                        android:textSize="14sp"
+                                        app:icon="@drawable/ic_share"
+                                        app:iconGravity="textStart" />
+                                </LinearLayout>
+                            </LinearLayout>
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -607,7 +658,7 @@
                             android:gravity="center_vertical"
                             android:minHeight="48dp"
                             android:paddingHorizontal="4dp"
-                            android:text="处理详情 ▸"
+                            android:text="@string/log_toggle_collapsed"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
 
@@ -647,7 +698,7 @@
                     android:layout_marginHorizontal="16dp"
                     android:layout_marginVertical="10dp"
                     android:enabled="false"
-                    android:text="开始处理"
+                    android:text="@string/btn_start_process"
                     android:textSize="16sp"
                     app:cornerRadius="26dp" />
             </LinearLayout>
@@ -672,7 +723,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="设置"
+                    android:text="@string/settings_title"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="22sp"
                     android:textStyle="bold" />

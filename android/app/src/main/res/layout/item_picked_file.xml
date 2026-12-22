@@ -12,7 +12,7 @@
         android:id="@+id/ivDragHandle"
         android:layout_width="28dp"
         android:layout_height="40dp"
-        android:contentDescription="拖动排序"
+        android:contentDescription="@string/desc_drag_sort"
         android:scaleType="center"
         android:src="@drawable/ic_drag_handle"
         app:tint="?attr/colorOnSurfaceVariant" />
@@ -35,7 +35,7 @@
                 android:id="@+id/ivPreview"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:contentDescription="视频预览图"
+                android:contentDescription="@string/desc_video_preview"
                 android:scaleType="centerCrop"
                 android:src="@android:drawable/ic_media_play" />
 
@@ -48,7 +48,7 @@
                 android:background="@drawable/bg_badge_dark"
                 android:paddingHorizontal="4dp"
                 android:paddingVertical="1dp"
-                android:text="裁剪"
+                android:text="@string/badge_trim"
                 android:textColor="#FFFFFF"
                 android:textSize="9sp" />
         </FrameLayout>
@@ -87,7 +87,7 @@
         android:layout_width="36dp"
         android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="重命名成品"
+        android:contentDescription="@string/desc_rename_output"
         android:padding="8dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_edit"
@@ -98,7 +98,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:minWidth="0dp"
-        android:text="拼接"
+        android:text="@string/item_concat"
         android:textSize="12sp" />
 
     <ImageButton
@@ -106,7 +106,7 @@
         android:layout_width="36dp"
         android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="移除文件"
+        android:contentDescription="@string/desc_remove_file"
         android:padding="8dp"
         android:scaleType="centerInside"
         android:src="@drawable/ic_close"

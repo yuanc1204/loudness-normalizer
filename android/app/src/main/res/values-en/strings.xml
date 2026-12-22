@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bottom navigation -->
+    <string name="nav_process">Process</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home screen -->
+    <string name="home_title">Loudness Normalizer</string>
+    <string name="home_subtitle">Balance quiet and loud parts for videos and audio</string>
+    <string name="btn_pick_media">Select video or audio</string>
+    <string name="pick_share_hint">You can also share media directly from Telegram or other apps</string>
+    <string name="selected_none">No files selected</string>
+    <string name="selected_both">%1$d video(s), %2$d audio selected</string>
+    <string name="selected_videos">%1$d video(s) selected</string>
+    <string name="selected_audios">%1$d audio file(s) selected</string>
+    <string name="btn_add_more">+ Add</string>
+    <string name="btn_clear_files">Clear</string>
+    <string name="files_hint">Tap a thumbnail to trim or pick a cover; tap the pencil to rename</string>
+    <string name="concat_all_label">Merge all into one video (drag to reorder)</string>
+    <string name="desc_concat_help">Video merge help</string>
+
+    <!-- File list item -->
+    <string name="badge_trim">Trim</string>
+    <string name="item_concat">Merge</string>
+    <string name="desc_drag_sort">Drag to reorder</string>
+    <string name="desc_video_preview">Video preview</string>
+    <string name="desc_rename_output">Rename output</string>
+    <string name="desc_remove_file">Remove file</string>
+    <string name="meta_audio">Audio · Export as M4A</string>
+    <string name="meta_video_full">Video · Full length</string>
+    <string name="meta_video_cover">Video · Cover set</string>
+    <string name="meta_video_trimmed">Trimmed: %1$d clip(s) · %2$s</string>
+    <string name="meta_video_trimmed_cover">Trimmed: %1$d clip(s) · %2$s · Cover set</string>
+    <string name="desc_audio_item">Audio %1$s</string>
+    <string name="desc_trim_item">Trim %1$s</string>
+    <string name="fallback_media_name">Media file %1$d</string>
+    <string name="fallback_shared_name">Shared media %1$d</string>
+
+    <!-- Mode & parameters -->
+    <string name="mode_loudnorm">Normalize</string>
+    <string name="mode_repair">Repair only</string>
+    <string name="label_loudness_params">Loudness</string>
+    <string name="param_summary">%1$d LUFS · Strength %2$d%%</string>
+    <string name="toggle_fine_tune">Tune</string>
+    <string name="toggle_collapse">Hide</string>
+    <string name="desc_toggle_params">Expand or collapse fine-tuning sliders</string>
+    <string name="preset_soft">Soft -20</string>
+    <string name="preset_standard">Standard -18</string>
+    <string name="preset_loud">Loud -14</string>
+    <string name="label_target_lufs">Target loudness: %1$d LUFS</string>
+    <string name="label_strength">Strength: %1$d%%</string>
+    <string name="desc_target_help">Target loudness help</string>
+    <string name="desc_strength_help">Strength help</string>
+    <string name="label_gentle_pitch">Gentle pitch reduction</string>
+    <string name="desc_gentle_pitch_short">Lower high-pitched voices before normalizing</string>
+    <string name="desc_gentle_pitch_help">Gentle pitch reduction help</string>
+    <string name="repair_mode_hint">Fixes seek issues, A/V desync, and stutter caused by container or timeline errors. Finishes in seconds with no quality loss.</string>
+    <string name="desc_repair_help">Repair mode help</string>
+
+    <!-- Help dialogs -->
+    <string name="dialog_got_it">Got it</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_save">Save</string>
+    <string name="dialog_done">Done</string>
+    <string name="help_target_title">Target loudness</string>
+    <string name="help_target_msg">Desired average perceived loudness of the output. Default is -18 LUFS. Values closer to 0 sound louder.</string>
+    <string name="help_pitch_title">Gentle pitch reduction</string>
+    <string name="help_pitch_msg">Automatically lowers high-pitched voices before loudness normalization while preserving lower tones and intonation. Music or overlapping speech may affect detection. Increases processing time and temporary storage usage.</string>
+    <string name="help_strength_title">Strength</string>
+    <string name="help_strength_msg">Controls how strongly quieter segments are lifted toward the target loudness. 85% keeps some natural dynamics; 100% sounds flatter.</string>
+    <string name="help_concat_title">Video merge</string>
+    <string name="help_concat_msg">Applies to videos only. Checked videos are merged in list order into a single file. Drag rows to reorder. Audio files are excluded from video merging.</string>
+    <string name="help_repair_title">Repair playback stutter</string>
+    <string name="help_repair_msg">Fixes seeking failures, A/V desync, and local stutter caused by container or timeline issues. Cannot repair corrupted video frames. Usually takes a few seconds with no quality loss. Unavailable for audio-only files.</string>
+
+    <!-- Primary actions & progress -->
+    <string name="btn_start_process">Start</string>
+    <string name="btn_start_repair">Start repair</string>
+    <string name="btn_concat_normalize">Merge &amp; normalize</string>
+    <string name="btn_concat_repair">Merge &amp; repair</string>
+    <string name="btn_cancel_process">Cancel</string>
+    <string name="btn_cancelling">Cancelling…</string>
+    <string name="label_total_progress">Total progress</string>
+    <string name="stage_preparing">Preparing</string>
+    <string name="stage_preparing_ellipsis">Preparing…</string>
+    <string name="stage_cancelling">Cancelling and cleaning up…</string>
+    <string name="stage_cancelled">Cancelled</string>
+    <string name="stage_done">Completed</string>
+    <string name="stage_partial_fail">Finished with errors</string>
+    <string name="stage_batch">Processing batch</string>
+    <string name="summary_loading">Loading job info…</string>
+    <string name="summary_batch">%1$d total · %2$d done</string>
+    <string name="eta_cancelling">Stopping tasks and removing temporary files…</string>
+    <string name="eta_step_remaining">Step %1$d / %2$d · %3$d remaining</string>
+    <string name="eta_step_last">Step %1$d / %2$d · Final step</string>
+    <string name="eta_remaining_prefix">Est. remaining: %1$s</string>
+    <string name="eta_min_sec">%1$dm %2$ds</string>
+    <string name="eta_sec">%1$ds</string>
+    <string name="status_done">Done</string>
+    <string name="status_cancelling">Stopping</string>
+    <string name="status_running">Running</string>
+    <string name="status_pending">Pending</string>
+    <string name="status_queued">Queued</string>
+    <string name="status_waiting">Waiting</string>
+    <string name="status_cancelled">Cancelled</string>
+    <string name="status_failed">Failed</string>
+    <string name="log_toggle_collapsed">Details ▸</string>
+    <string name="log_toggle_expanded">Details ▾</string>
+    <string name="log_busy_share">Processing is in progress. Please wait before sharing new files.</string>
+    <string name="log_start_failed">Failed to start task: %1$s</string>
+    <string name="unknown_error">Unknown error</string>
+
+    <!-- Completion actions -->
+    <string name="btn_play_output">Play</string>
+    <string name="btn_share_output">Share</string>
+    <string name="btn_share_all">Share all (%1$d)</string>
+    <string name="chooser_play_output">Play output</string>
+    <string name="chooser_share_output">Share output</string>
+    <string name="toast_no_player">No app found to play this file</string>
+    <string name="toast_no_share_app">No app found to share this file</string>
+    <string name="desc_play_item">Play %1$s</string>
+    <string name="desc_share_item">Share %1$s</string>
+
+    <!-- Rename & permission dialogs -->
+    <string name="rename_title">Rename output</string>
+    <string name="rename_hint">Output name</string>
+    <string name="rename_err_empty">Name cannot be empty</string>
+    <string name="rename_err_tab">tab</string>
+    <string name="rename_err_newline">newline</string>
+    <string name="rename_err_cr">carriage return</string>
+    <string name="rename_err_forbidden">Cannot contain character “%1$s”</string>
+    <string name="rename_err_trailing_dot">Name cannot end with “.”</string>
+    <string name="trim_error_title">Cannot trim</string>
+    <string name="trim_error_msg">Could not read a valid video duration, or the video is too short.</string>
+    <string name="perm_hidden_title">Allow hidden folder access</string>
+    <string name="perm_hidden_msg">Android does not allow MediaStore to create dot-prefixed folders. Grant “All files access” to save directly to Movies/.响度均衡.</string>
+    <string name="perm_hidden_go">Open settings</string>
+    <string name="perm_hidden_denied_title">Permission denied</string>
+    <string name="perm_hidden_denied_msg">Cannot write to Movies/.响度均衡 without permission. Disable the hidden folder option to save to normal folders.</string>
+    <string name="storage_low_title">Not enough storage</string>
+    <string name="storage_low_msg">This task requires about %1$s of free space, but only %2$s is available. Please free up some space and try again.</string>
+
+    <!-- Settings screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_save_section">Output location</string>
+    <string name="settings_save_rules">Default folders: videos in Movies/响度均衡, audio in Music/响度均衡. Choosing a custom folder saves all outputs there.</string>
+    <string name="settings_choose_folder">Choose folder</string>
+    <string name="settings_reset_folder">Reset default</string>
+    <string name="settings_hide_title">Save to hidden folder Movies/.响度均衡</string>
+    <string name="settings_hide_desc">Only applies when no custom folder is selected. Requires Android 11+ and All files access.</string>
+    <string name="settings_hide_unsupported">Hidden folder (requires Android 11 or later)</string>
+    <string name="settings_loc_custom">Current: Custom folder (%1$s)</string>
+    <string name="settings_loc_custom_fallback">Selected folder</string>
+    <string name="settings_loc_hidden">Current: Movies/.响度均衡 (hidden folder)</string>
+    <string name="settings_loc_default">Current: Default (Movies / Music)</string>
+    <string name="settings_perf_section">Processing &amp; performance</string>
+    <string name="settings_threads_title">Parallel jobs</string>
+    <string name="settings_threads_desc">Max concurrent tasks (default 3, range 1–8). Fixed to 1 when gentle pitch reduction is on.</string>
+    <string name="settings_fast_title">Fast audio encoding</string>
+    <string name="settings_fast_desc">Uses faster AAC encoding with slightly lower quality. Enabled by default.</string>
+    <string name="settings_bg_title">Unrestricted background</string>
+    <string name="settings_bg_desc">Allows unrestricted battery usage to reduce throttling while running in the background.</string>
+    <string name="settings_bg_enable">Enable</string>
+    <string name="settings_bg_allowed">Allowed</string>
+    <string name="settings_notif_section">Notifications &amp; progress</string>
+    <string name="settings_live_title">Status bar live progress</string>
+    <string name="settings_live_desc">On Android 16 and supported systems, shows percentage in the status bar pill; otherwise uses a normal progress notification.</string>
+    <string name="settings_live_btn">System live notification settings</string>
+    <string name="settings_lang_section">Language</string>
+    <string name="settings_lang_desc">Defaults to Chinese. Changes take effect immediately.</string>
+    <string name="settings_lang_zh">中文</string>
+    <string name="settings_lang_en">English</string>
+
+    <!-- Clip editor dialog -->
+    <string name="clip_title">Trim: %1$s</string>
+    <string name="clip_preview_desc">Video trim preview</string>
+    <string name="clip_frame_desc">Frame at current time</string>
+    <string name="clip_loading_preview">Loading preview…</string>
+    <string name="clip_generating_preview">Generating preview…</string>
+    <string name="clip_frame_unavailable">Cannot decode frame here. Try tapping Play.</string>
+    <string name="clip_set_cover">Use frame as cover</string>
+    <string name="clip_cover_selected">Cover selected: %1$s (uses nearby keyframe)</string>
+    <string name="clip_cover_none">No custom cover</string>
+    <string name="clip_timeline_desc">Trim timeline, drag to seek</string>
+    <string name="clip_guide">Drag the timeline to seek. Tap “Split” at both ends of an unwanted part, then select the blue clip and delete it.</string>
+    <string name="clip_legend">Green = Kept  ·  Blue = Selected  ·  Red = Removed</string>
+    <string name="clip_summary_kept">%1$d clip(s) kept · %2$s</string>
+    <string name="clip_summary_current">  Selected: %1$s–%2$s</string>
+    <string name="clip_summary_deleted">  Current position removed</string>
+    <string name="clip_play">Play</string>
+    <string name="clip_pause">Pause</string>
+    <string name="clip_unplayable">Unplayable</string>
+    <string name="clip_split">Split</string>
+    <string name="clip_delete">Delete clip</string>
+    <string name="clip_undo">Undo</string>
+    <string name="clip_reset">Reset all</string>
+    <string name="clip_toast_loading">Video is still loading, please wait</string>
+    <string name="clip_toast_cover_deleted">Cannot set a removed position as cover</string>
+    <string name="clip_toast_cover_ok">Position selected; output will use a nearby keyframe</string>
+    <string name="clip_toast_split_inside">Place the playhead inside a kept clip</string>
+    <string name="clip_toast_select_segment">Select a clip to delete first</string>
+    <string name="clip_toast_keep_one">Keep at least one clip; remove the whole video from the main list</string>
+    <string name="clip_toast_keep_one_short">Keep at least one video clip</string>
+    <string name="clip_toast_frame_fallback">Playback unavailable, switched to frame preview</string>
+
+    <!-- Background processing & notifications -->
+    <string name="phase_prepare">Preparing</string>
+    <string name="phase_compose">Video &amp; cover</string>
+    <string name="phase_join">Merging</string>
+    <string name="phase_pitch">Pitch reduction</string>
+    <string name="phase_scan">Scanning</string>
+    <string name="phase_render">Rendering</string>
+    <string name="phase_export">Exporting</string>
+    <string name="phase_save">Saving</string>
+    <string name="notif_channel_progress">Processing progress</string>
+    <string name="notif_channel_progress_desc">Background loudness processing progress</string>
+    <string name="notif_channel_complete">Completion alerts</string>
+    <string name="notif_channel_complete_desc">Alerts when media processing finishes</string>
+    <string name="notif_title_progress">Total progress %1$d%%</string>
+    <string name="notif_step_subtext">Step %1$d / %2$d</string>
+    <string name="notif_action_cancel">Cancel</string>
+    <string name="notif_complete_ok">Processing complete</string>
+    <string name="notif_complete_fail">Processing failed</string>
+    <string name="notif_complete_ok_text">Outputs saved</string>
+    <string name="notif_complete_fail_text">Open the app to view details</string>
+    <string name="proc_no_media">No media files to process</string>
+    <string name="proc_concat_job">Merge %1$d videos</string>
+    <string name="proc_mode_pitch">Processing sequentially with pitch reduction…</string>
+    <string name="proc_mode_single">Processing sequentially…</string>
+    <string name="proc_mode_parallel">Processing in parallel (up to %1$d jobs)…</string>
+    <string name="proc_cancelled_log">Processing cancelled. Incomplete outputs and temp files removed.</string>
+    <string name="proc_cancelled_summary">Cancelled</string>
+    <string name="proc_batch_done">All done: %1$d succeeded, %2$d failed, total time %3$s.</string>
+    <string name="proc_batch_summary">%1$d succeeded, %2$d failed</string>
+    <string name="proc_saved_custom">Saved to your custom folder.</string>
+    <string name="proc_saved_hidden">Saved to Movies/%1$s.</string>
+    <string name="proc_saved_audio">Saved to Music/响度均衡.</string>
+    <string name="proc_saved_video">Saved to Movies/响度均衡.</string>
+    <string name="proc_saved_mixed">Videos saved to Movies/响度均衡, audio to Music/响度均衡.</string>
+    <string name="proc_scanning">Scanning loudness, please wait</string>
+    <string name="proc_pitching">Applying gentle pitch reduction…</string>
+    <string name="proc_scanning_stage">Scanning loudness…</string>
+    <string name="proc_exporting">Exporting and saving…</string>
+    <string name="proc_saving">Saving output…</string>
+    <string name="proc_cost_time">  Elapsed %1$s</string>
+    <string name="proc_gen_time">  Export time %1$s</string>
+    <string name="proc_export_time">  Single-pass export %1$s</string>
+    <string name="proc_normalized_info">  Normalized (%1$d segments, %2$d adjusted)</string>
+    <string name="proc_final_lufs">  Final loudness: %1$.2f LUFS</string>
+    <string name="proc_pitch_none">  %1$s: no high-pitched voice detected, kept original pitch</string>
+    <string name="proc_pitch_stats">  %1$s: shifted ~%2$s (%3$d%%), avg -%4$s st, max -%5$s st (avg high voice ~%6$d Hz)</string>
+    <string name="proc_pitch_prefix_single">Gentle pitch reduction</string>
+    <string name="proc_pitch_prefix_concat">Merged audio pitch reduction</string>
+    <string name="proc_sec_fmt">%1$.1fs</string>
+    <string name="proc_min_sec_fmt">%1$dm %2$ds</string>
+    <string name="proc_failed_prefix">  Failed: %1$s</string>
+</resources>

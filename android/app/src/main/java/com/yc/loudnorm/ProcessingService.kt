@@ -33,6 +33,7 @@ class ProcessingService : Service() {
         val success: Boolean,
         val notificationText: String,
         val cancelled: Boolean = false,
+        val outputs: List<ProcessedOutput> = emptyList(),
     )
 
     data class ProcessingState(
@@ -41,6 +42,7 @@ class ProcessingService : Service() {
         val cancelRequested: Boolean = false,
         val progress: Int = 0,
         val stage: String = "",
+        val etaText: String = "",
         val jobs: List<JobProgress> = emptyList(),
         val log: String = "",
         val result: TaskResult? = null,
@@ -138,18 +140,22 @@ class ProcessingService : Service() {
         )
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
         val progressChannel = NotificationChannel(
-            CHANNEL_ID, "音视频处理进度", NotificationManager.IMPORTANCE_LOW
-        ).apply { description = "音视频响度均衡的后台处理进度" }
+            CHANNEL_ID, getString(R.string.notif_channel_progress), NotificationManager.IMPORTANCE_LOW
+        ).apply { description = getString(R.string.notif_channel_progress_desc) }
         getSystemService(NotificationManager::class.java).createNotificationChannel(progressChannel)
 
         val completeChannel = NotificationChannel(
-            COMPLETE_CHANNEL_ID, "处理完成提醒", NotificationManager.IMPORTANCE_HIGH
+            COMPLETE_CHANNEL_ID, getString(R.string.notif_channel_complete), NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "音视频处理完成时弹出提醒"
+            description = getString(R.string.notif_channel_complete_desc)
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
@@ -167,7 +173,7 @@ class ProcessingService : Service() {
         currentRunId = request?.runId ?: mutableState.value.runId
         isRunning = true
         pendingProgress = 0
-        pendingText = "准备处理…"
+        pendingText = getString(R.string.stage_preparing_ellipsis)
         etaStage = ""
         etaRemainingMs = null
         wakeLock = getSystemService(PowerManager::class.java)
@@ -176,18 +182,18 @@ class ProcessingService : Service() {
                 setReferenceCounted(false)
                 acquire()
             }
-        startForeground(NOTIFICATION_ID, buildProgressNotification(0, "准备处理…"))
+        startForeground(NOTIFICATION_ID, buildProgressNotification(0, getString(R.string.stage_preparing_ellipsis)))
 
         if (request == null || request.files.isEmpty()) {
             complete(TaskResult(false, "任务数据无效"))
             return START_NOT_STICKY
         }
 
-        processor = VideoProcessor(applicationContext, object : ProcessingCallbacks {
+        processor = VideoProcessor(AppLocale.wrap(applicationContext), object : ProcessingCallbacks {
             override fun jobs(jobs: List<JobProgress>) {
                 mutableState.update { if (it.runId == currentRunId) it.copy(jobs = jobs) else it }
                 if (jobs.size > 1) {
-                    stage("已结束 ${jobs.count { it.finished }} / ${jobs.size} 项 · 正在处理 ${jobs.count { !it.finished && it.phase != null }} 项")
+                    stage(getString(R.string.summary_batch, jobs.size, jobs.count { it.finished && it.success }))
                 }
             }
 
@@ -231,7 +237,7 @@ class ProcessingService : Service() {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
                 val result = try {
                     processor!!.process(request).let {
-                        TaskResult(it.success, it.notificationText, it.cancelled)
+                        TaskResult(it.success, it.notificationText, it.cancelled, it.outputs)
                     }
                 } catch (e: Exception) {
                     TaskResult(false, "处理异常：${e.message ?: "未知错误"}")
@@ -314,11 +320,18 @@ class ProcessingService : Service() {
                 if (remSec >= 60) " (预估剩余 ${remSec / 60}分${remSec % 60}秒)"
                 else " (预估剩余 ${remSec}秒)"
             } ?: ""
-            pendingText = if (etaStr.isNotEmpty() && !cleanText.contains("取消")) "$cleanText$etaStr" else cleanText
+            val etaOnly = etaRemainingMs?.takeIf { canEstimate && !estimateExpired }?.let { remainingMs ->
+                val remSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+                if (remSec >= 60) getString(R.string.eta_min_sec, remSec / 60, remSec % 60)
+                else getString(R.string.eta_sec, remSec)
+            } ?: ""
+            pendingText = if (etaOnly.isNotEmpty() && !cleanText.contains("取消") && !cleanText.contains("Cancel", ignoreCase = true))
+                "$cleanText (${getString(R.string.eta_remaining_prefix, etaOnly)})"
+            else cleanText
 
             mutableState.update { current ->
                 if (current.runId == currentRunId) {
-                    current.copy(progress = maxOf(current.progress, pendingProgress), stage = pendingText)
+                    current.copy(progress = maxOf(current.progress, pendingProgress), stage = pendingText, etaText = etaOnly)
                 } else current
             }
             val elapsed = SystemClock.elapsedRealtime() - lastNotificationAt
@@ -365,10 +378,10 @@ class ProcessingService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
             .setColor(0xFF1DB954.toInt())
-            .setContentTitle("总进度 ${progress.coerceIn(0, 99)}%")
+            .setContentTitle(getString(R.string.notif_title_progress, progress.coerceIn(0, 99)))
             .setSubText(mutableState.value.jobs.singleOrNull()?.let { job ->
                 val index = job.steps.indexOf(job.phase)
-                if (index >= 0) "第 ${index + 1} / ${job.steps.size} 步" else "准备处理"
+                if (index >= 0) getString(R.string.notif_step_subtext, index + 1, job.steps.size) else getString(R.string.stage_preparing)
             })
             .setContentText(text)
             .setProgress(100, progress, false)
@@ -387,7 +400,7 @@ class ProcessingService : Service() {
             .setContentIntent(contentIntent())
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "取消",
+                getString(R.string.notif_action_cancel),
                 cancelIntent(),
             )
             .build()
@@ -398,8 +411,8 @@ class ProcessingService : Service() {
                 if (success) android.R.drawable.stat_sys_upload_done
                 else android.R.drawable.stat_notify_error
             )
-            .setContentTitle(if (success) "音视频处理完成" else "音视频处理失败")
-            .setContentText(text.ifBlank { if (success) "成品已保存" else "请打开 App 查看日志" })
+            .setContentTitle(getString(if (success) R.string.notif_complete_ok else R.string.notif_complete_fail))
+            .setContentText(text.ifBlank { getString(if (success) R.string.notif_complete_ok_text else R.string.notif_complete_fail_text) })
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setDefaults(Notification.DEFAULT_ALL)

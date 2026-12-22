@@ -2,6 +2,7 @@ package com.yc.loudnorm
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -31,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -105,6 +107,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pbFile: ProgressBar
     private lateinit var tvProgressEta: TextView
     private lateinit var progressSteps: LinearLayout
+    private lateinit var outputActionsGroup: View
+    private lateinit var outputListContainer: LinearLayout
+    private lateinit var btnOpenOutput: MaterialButton
+    private lateinit var btnShareOutput: MaterialButton
     private lateinit var logSection: View
     private lateinit var tvLog: TextView
     private var renderedJobs: List<JobProgress> = emptyList()
@@ -141,7 +147,7 @@ class MainActivity : AppCompatActivity() {
             if (uris.isNullOrEmpty()) return@registerForActivityResult
             for (u in uris) {
                 if (picked.any { it.uri == u }) continue
-                val name = displayName(u) ?: "媒体文件${picked.size + 1}"
+                val name = displayName(u) ?: getString(R.string.fallback_media_name, picked.size + 1)
                 picked.add(PickedFile(u, name, isAudioUri(u, name)))
                 try {
                     contentResolver.takePersistableUriPermission(
@@ -225,6 +231,10 @@ class MainActivity : AppCompatActivity() {
         pbFile = findViewById(R.id.pbFile)
         tvProgressEta = findViewById(R.id.tvProgressEta)
         progressSteps = findViewById(R.id.progressSteps)
+        outputActionsGroup = findViewById(R.id.outputActionsGroup)
+        outputListContainer = findViewById(R.id.outputListContainer)
+        btnOpenOutput = findViewById(R.id.btnOpenOutput)
+        btnShareOutput = findViewById(R.id.btnShareOutput)
         logSection = findViewById(R.id.logSection)
         tvLog = findViewById(R.id.tvLog)
 
@@ -250,7 +260,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.toggleLog).setOnClickListener { view ->
             val show = tvLog.visibility != View.VISIBLE
             tvLog.visibility = if (show) View.VISIBLE else View.GONE
-            (view as TextView).text = if (show) "处理详情 ▾" else "处理详情 ▸"
+            (view as TextView).text = getString(if (show) R.string.log_toggle_expanded else R.string.log_toggle_collapsed)
         }
 
         sbTarget.progress = settings.getInt("target_progress", 2).coerceIn(0, sbTarget.max)
@@ -261,7 +271,7 @@ class MainActivity : AppCompatActivity() {
         rowParamHeader.setOnClickListener {
             val expand = panelFineTune.visibility != View.VISIBLE
             panelFineTune.visibility = if (expand) View.VISIBLE else View.GONE
-            tvToggleParams.text = if (expand) "收起" else "微调"
+            tvToggleParams.text = getString(if (expand) R.string.toggle_collapse else R.string.toggle_fine_tune)
             ivToggleParams.animate().rotation(if (expand) 180f else 0f).setDuration(150).start()
         }
 
@@ -331,29 +341,34 @@ class MainActivity : AppCompatActivity() {
             refreshFileList()
         }
 
-        setHelp(R.id.helpTarget, "目标响度", "成品的平均听感响度，默认 -18 LUFS。数值越接近 0，声音越响。")
-        setHelp(R.id.helpGentlePitch, "柔和降调", "先自动降低偏高的人声音调，再均衡响度。尽量保留低音和语调起伏。音乐或多人同时说话时可能误判。开启后处理时间和临时存储用量会增加。")
-        setHelp(R.id.helpStrength, "均衡力度", "控制小声音段向目标响度靠近的程度。85% 能明显改善忽大忽小，同时保留一些自然起伏；100% 更平整。")
-        setHelp(R.id.helpConcat, "视频拼接", "仅对视频生效。勾选后，参与拼接的视频会按列表顺序合成一个文件；可拖动调整顺序。音频不会加入视频拼接。")
-        setHelp(
-            R.id.helpRepair,
-            "仅修复播放卡顿",
-            "可修复因封装或时间轴异常造成的拖动失败、音画不同步、局部卡顿；如果原始画面数据本身已经损坏，则无法修复。通常几秒完成且画质无损。选择纯音频时不可用。",
-        )
+        setHelp(R.id.helpTarget, getString(R.string.help_target_title), getString(R.string.help_target_msg))
+        setHelp(R.id.helpGentlePitch, getString(R.string.help_pitch_title), getString(R.string.help_pitch_msg))
+        setHelp(R.id.helpStrength, getString(R.string.help_strength_title), getString(R.string.help_strength_msg))
+        setHelp(R.id.helpConcat, getString(R.string.help_concat_title), getString(R.string.help_concat_msg))
+        setHelp(R.id.helpRepair, getString(R.string.help_repair_title), getString(R.string.help_repair_msg))
         btnStart.setOnClickListener {
             if (busy) {
                 ProcessingService.cancel()
                 cancelRequested.set(true)
-                tvStage.text = "正在取消并清理…"
+                tvStage.text = getString(R.string.stage_cancelling)
                 updateStartText()
             } else {
                 startProcessingWithStorageCheck()
             }
         }
 
+        val initialTab = savedInstanceState?.getInt("selected_tab", R.id.nav_process) ?: R.id.nav_process
+        bottomNav.selectedItemId = initialTab
+        showTab(initialTab)
+
         observeProcessingState()
         handleShareIntent(intent)
         refreshFileList()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("selected_tab", bottomNav.selectedItemId)
     }
 
     override fun onResume() {
@@ -383,8 +398,10 @@ class MainActivity : AppCompatActivity() {
         logSection.visibility = View.GONE
         tvLog.text = ""
         tvLog.visibility = View.GONE
-        findViewById<TextView>(R.id.toggleLog).text = "处理详情 ▸"
+        findViewById<TextView>(R.id.toggleLog).text = getString(R.string.log_toggle_collapsed)
         renderedJobs = emptyList()
+        outputActionsGroup.visibility = View.GONE
+        outputListContainer.removeAllViews()
     }
 
     private fun isRepairMode() = modeToggle.checkedButtonId == R.id.btnModeRepair
@@ -392,9 +409,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateParamTexts() {
         val lufs = targetLufs().toInt()
         val pct = (strength() * 100).toInt()
-        tvTarget.text = "目标响度：$lufs LUFS"
-        tvStrength.text = "均衡力度：$pct%"
-        tvParamSummary.text = "$lufs LUFS · 力度 $pct%"
+        tvTarget.text = getString(R.string.label_target_lufs, lufs)
+        tvStrength.text = getString(R.string.label_strength, pct)
+        tvParamSummary.text = getString(R.string.param_summary, lufs, pct)
     }
 
     private fun syncPresetChipFromSliders() {
@@ -456,32 +473,33 @@ class MainActivity : AppCompatActivity() {
         val single = state.jobs.singleOrNull()
         val index = single?.steps?.indexOf(single.phase) ?: -1
         tvStage.text = when {
-            result?.cancelled == true -> "已取消处理"
-            result?.success == true -> "处理完成"
-            result != null -> "处理结束，部分任务未完成"
-            state.cancelRequested -> "正在取消并清理…"
-            state.jobs.isEmpty() -> "准备处理"
-            single != null -> single.phase?.label ?: "准备处理"
-            else -> "正在批量处理"
+            result?.cancelled == true -> getString(R.string.stage_cancelled)
+            result?.success == true -> getString(R.string.stage_done)
+            result != null -> getString(R.string.stage_partial_fail)
+            state.cancelRequested -> getString(R.string.stage_cancelling)
+            state.jobs.isEmpty() -> getString(R.string.stage_preparing)
+            single != null -> single.phase?.let { getString(it.labelRes) } ?: getString(R.string.stage_preparing)
+            else -> getString(R.string.stage_batch)
         }
         tvProgressSummary.text = when {
             single != null -> single.title
-            state.jobs.isNotEmpty() -> "共 ${state.jobs.size} 项 · 已完成 ${state.jobs.count { it.finished && it.success }} 项"
-            else -> "正在读取任务信息…"
+            state.jobs.isNotEmpty() -> getString(R.string.summary_batch, state.jobs.size, state.jobs.count { it.finished && it.success })
+            else -> getString(R.string.summary_loading)
         }
         tvProgressEta.text = when {
             result != null -> result.notificationText
-            state.cancelRequested -> "请稍等，正在停止任务并清理临时文件"
+            state.cancelRequested -> getString(R.string.eta_cancelling)
             else -> buildString {
                 if (single != null && index >= 0) {
-                    append("第 ${index + 1} / ${single.steps.size} 步")
                     val remaining = single.steps.size - index - 1
-                    append(if (remaining > 0) " · 后续还有 $remaining 步" else " · 最后一步")
+                    append(
+                        if (remaining > 0) getString(R.string.eta_step_remaining, index + 1, single.steps.size, remaining)
+                        else getString(R.string.eta_step_last, index + 1, single.steps.size)
+                    )
                 }
-                val eta = state.stage.substringAfter(" (预估剩余", "").removeSuffix(")")
-                if (eta.isNotEmpty()) {
+                if (state.etaText.isNotEmpty()) {
                     if (isNotEmpty()) append("\n")
-                    append("预计剩余约$eta")
+                    append(getString(R.string.eta_remaining_prefix, state.etaText))
                 }
             }
         }
@@ -534,26 +552,136 @@ class MainActivity : AppCompatActivity() {
                 val done = single.success || stepIndex < index
                 val active = stepIndex == index && !single.finished
                 val status = when {
-                    done -> "已完成"
+                    done -> getString(R.string.status_done)
                     single.finished && stepIndex == index -> single.status
-                    active && state.cancelRequested -> "取消中"
-                    active -> "进行中"
-                    else -> "待处理"
+                    active && state.cancelRequested -> getString(R.string.status_cancelling)
+                    active -> getString(R.string.status_running)
+                    else -> getString(R.string.status_pending)
                 }
-                addRow(phase.label, status, done, active, stepIndex + 1)
+                addRow(getString(phase.labelRes), status, done, active, stepIndex + 1)
             }
         } else {
             state.jobs.forEachIndexed { jobIndex, job ->
                 val label = if (job.finished) job.title else
-                    "${job.title}\n${job.phase?.label ?: "等待处理"}"
+                    "${job.title}\n${job.phase?.let { getString(it.labelRes) } ?: getString(R.string.status_waiting)}"
                 addRow(
                     label,
-                    if (job.finished) job.status else if (job.phase == null) "排队中" else "进行中",
+                    if (job.finished) job.status else getString(if (job.phase == null) R.string.status_queued else R.string.status_running),
                     job.success,
                     job.phase != null && !job.finished,
                     jobIndex + 1,
                 )
             }
+        }
+        renderOutputActions(result?.outputs ?: emptyList())
+    }
+
+    private fun renderOutputActions(outputs: List<ProcessedOutput>) {
+        outputListContainer.removeAllViews()
+        if (outputs.isEmpty()) {
+            outputActionsGroup.visibility = View.GONE
+            return
+        }
+        outputActionsGroup.visibility = View.VISIBLE
+        if (outputs.size == 1) {
+            val single = outputs.first()
+            btnOpenOutput.visibility = View.VISIBLE
+            btnOpenOutput.setOnClickListener { openOutput(single) }
+            btnShareOutput.text = getString(R.string.btn_share_output)
+            btnShareOutput.setOnClickListener { shareOutputs(listOf(single)) }
+            return
+        }
+
+        btnOpenOutput.visibility = View.GONE
+        btnShareOutput.text = getString(R.string.btn_share_all, outputs.size)
+        btnShareOutput.setOnClickListener { shareOutputs(outputs) }
+
+        val onSurface = MaterialColors.getColor(
+            outputListContainer, com.google.android.material.R.attr.colorOnSurface,
+        )
+        val iconTint = ColorStateList.valueOf(
+            MaterialColors.getColor(
+                outputListContainer, com.google.android.material.R.attr.colorOnSurfaceVariant,
+            )
+        )
+        val outValue = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+
+        outputs.forEach { output ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            row.addView(TextView(this).apply {
+                text = output.name
+                textSize = 13f
+                setTextColor(onSurface)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(ImageButton(this).apply {
+                setImageResource(R.drawable.ic_play_arrow)
+                imageTintList = iconTint
+                setBackgroundResource(outValue.resourceId)
+                contentDescription = getString(R.string.desc_play_item, output.name)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setOnClickListener { openOutput(output) }
+            }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            row.addView(ImageButton(this).apply {
+                setImageResource(R.drawable.ic_share)
+                imageTintList = iconTint
+                setBackgroundResource(outValue.resourceId)
+                contentDescription = getString(R.string.desc_share_item, output.name)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setOnClickListener { shareOutputs(listOf(output)) }
+            }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            outputListContainer.addView(row)
+        }
+    }
+
+    private fun openOutput(output: ProcessedOutput) {
+        val uri = Uri.parse(output.uriText)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, output.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(intent, getString(R.string.chooser_play_output)))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.toast_no_player, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareOutputs(outputs: List<ProcessedOutput>) {
+        if (outputs.isEmpty()) return
+        val uris = ArrayList(outputs.map { Uri.parse(it.uriText) })
+        val mimeType = when {
+            outputs.all { it.isAudio } -> "audio/*"
+            outputs.none { it.isAudio } -> "video/*"
+            else -> "*/*"
+        }
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = outputs.first().mimeType
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                clipData = ClipData.newRawUri(outputs.first().name, uris.first())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mimeType
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                val clip = ClipData.newRawUri(outputs.first().name, uris.first())
+                for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
+                clipData = clip
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        try {
+            startActivity(Intent.createChooser(intent, getString(R.string.chooser_share_output)))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.toast_no_share_app, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -572,12 +700,12 @@ class MainActivity : AppCompatActivity() {
         if (uris.isEmpty()) return
         bottomNav.selectedItemId = R.id.nav_process
         if (busy) {
-            log("正在处理中，请稍后再分享新文件。")
+            log(getString(R.string.log_busy_share))
             return
         }
         for (u in uris) {
             if (picked.any { it.uri == u }) continue
-            val name = displayName(u) ?: "分享的媒体${picked.size + 1}"
+            val name = displayName(u) ?: getString(R.string.fallback_shared_name, picked.size + 1)
             picked.add(PickedFile(u, name, isAudioUri(u, name)))
         }
         hidePreviousResult()
@@ -595,14 +723,14 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
-                .setPositiveButton("知道了", null)
+                .setPositiveButton(R.string.dialog_got_it, null)
                 .show()
         }
     }
 
     private fun updateStartText() {
         if (busy) {
-            btnStart.text = if (cancelRequested.get()) "正在取消…" else "取消处理"
+            btnStart.text = getString(if (cancelRequested.get()) R.string.btn_cancelling else R.string.btn_cancel_process)
             btnStart.isEnabled = !cancelRequested.get()
             btnStart.backgroundTintList = ColorStateList.valueOf(
                 MaterialColors.getColor(btnStart, androidx.appcompat.R.attr.colorError)
@@ -619,12 +747,14 @@ class MainActivity : AppCompatActivity() {
             MaterialColors.getColor(btnStart, com.google.android.material.R.attr.colorOnPrimary)
         )
         val repair = isRepairMode()
-        btnStart.text = when {
-            willConcat() && repair -> "拼接并修复"
-            willConcat() -> "拼接并均衡"
-            repair -> "开始修复"
-            else -> "开始处理"
-        }
+        btnStart.text = getString(
+            when {
+                willConcat() && repair -> R.string.btn_concat_repair
+                willConcat() -> R.string.btn_concat_normalize
+                repair -> R.string.btn_start_repair
+                else -> R.string.btn_start_process
+            }
+        )
     }
 
     private fun simpleSeek(onChange: () -> Unit) = object : SeekBar.OnSeekBarChangeListener {
@@ -711,7 +841,7 @@ class MainActivity : AppCompatActivity() {
 
             h.cardPreview.isEnabled = !busy && !pf.isAudio
             h.cardPreview.alpha = if (busy) 0.5f else 1f
-            h.cardPreview.contentDescription = if (pf.isAudio) "音频 ${pf.name}" else "裁剪 ${pf.name}"
+            h.cardPreview.contentDescription = if (pf.isAudio) getString(R.string.desc_audio_item, pf.name) else getString(R.string.desc_trim_item, pf.name)
             h.cardPreview.setOnClickListener {
                 val current = picked.getOrNull(h.bindingAdapterPosition) ?: return@setOnClickListener
                 if (!busy && !current.isAudio) showClipEditor(current)
@@ -840,11 +970,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fileMetaText(pf: PickedFile): String {
-        if (pf.isAudio) return "音频 · 输出为 M4A"
-        val coverHint = if (pf.coverPositionMs != null) " · 已选封面" else ""
-        val ranges = pf.clipRanges ?: return "视频${coverHint.ifEmpty { " · 完整保留" }}"
-        val kept = ranges.sumOf { it.durationMs }
-        return "已裁剪 ${ranges.size} 段 · ${formatShortTime(kept)}$coverHint"
+        if (pf.isAudio) return getString(R.string.meta_audio)
+        val hasCover = pf.coverPositionMs != null
+        val ranges = pf.clipRanges ?: return getString(if (hasCover) R.string.meta_video_cover else R.string.meta_video_full)
+        val kept = formatShortTime(ranges.sumOf { it.durationMs })
+        return if (hasCover) getString(R.string.meta_video_trimmed_cover, ranges.size, kept)
+        else getString(R.string.meta_video_trimmed, ranges.size, kept)
     }
 
     private fun showRenameDialog(pf: PickedFile) {
@@ -856,15 +987,15 @@ class MainActivity : AppCompatActivity() {
             setText(currentBase)
             selectAll()
             setSingleLine(true)
-            hint = "成品名称"
+            hint = getString(R.string.rename_hint)
             filters = arrayOf(android.text.InputFilter.LengthFilter(100))
             setPadding(padding, padding / 2, padding, padding / 2)
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("修改成品名称")
+            .setTitle(R.string.rename_title)
             .setView(input)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存", null)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(R.string.dialog_save, null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -879,19 +1010,19 @@ class MainActivity : AppCompatActivity() {
                     input.setSelection(start, end)
                 }
                 when {
-                    newBase.isEmpty() -> showNameError("名称不能为空")
+                    newBase.isEmpty() -> showNameError(getString(R.string.rename_err_empty))
                     forbiddenIndex >= 0 -> {
                         val invalid = rawBase[forbiddenIndex]
                         val label = when (invalid) {
-                            '\t' -> "制表符"
-                            '\n' -> "换行符"
-                            '\r' -> "回车符"
+                            '\t' -> getString(R.string.rename_err_tab)
+                            '\n' -> getString(R.string.rename_err_newline)
+                            '\r' -> getString(R.string.rename_err_cr)
                             else -> invalid.toString()
                         }
-                        showNameError("不能包含符号「$label」", forbiddenIndex)
+                        showNameError(getString(R.string.rename_err_forbidden, label), forbiddenIndex)
                     }
                     newBase.endsWith('.') ->
-                        showNameError("名称不能以符号「.」结尾", rawBase.lastIndexOf('.'))
+                        showNameError(getString(R.string.rename_err_trailing_dot), rawBase.lastIndexOf('.'))
                     else -> {
                         pf.name = if (extension.isEmpty()) newBase else "$newBase.$extension"
                         val position = picked.indexOf(pf)
@@ -918,9 +1049,9 @@ class MainActivity : AppCompatActivity() {
             if (busy || picked.indexOf(pf) < 0) return@launch
             if (duration < 500L) {
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("无法裁剪")
-                    .setMessage("没有读到有效的视频时长，或视频太短。")
-                    .setPositiveButton("知道了", null)
+                    .setTitle(R.string.trim_error_title)
+                    .setMessage(R.string.trim_error_msg)
+                    .setPositiveButton(R.string.dialog_got_it, null)
                     .show()
                 return@launch
             }
@@ -989,10 +1120,10 @@ class MainActivity : AppCompatActivity() {
         val videos = picked.count { !it.isAudio }
         val audios = picked.count { it.isAudio }
         tvSelected.text = when {
-            !hasFiles -> "未选择文件"
-            videos > 0 && audios > 0 -> "已选 $videos 个视频、$audios 个音频"
-            videos > 0 -> "已选 $videos 个视频"
-            else -> "已选 $audios 个音频"
+            !hasFiles -> getString(R.string.selected_none)
+            videos > 0 && audios > 0 -> getString(R.string.selected_both, videos, audios)
+            videos > 0 -> getString(R.string.selected_videos, videos)
+            else -> getString(R.string.selected_audios, audios)
         }
         tvFilesHint.visibility = if (videos > 0) View.VISIBLE else View.GONE
         concatRow.visibility = if (videos > 1) View.VISIBLE else View.GONE
@@ -1037,6 +1168,8 @@ class MainActivity : AppCompatActivity() {
 
         if (b) {
             progressCard.visibility = View.VISIBLE
+            outputActionsGroup.visibility = View.GONE
+            outputListContainer.removeAllViews()
             logSection.visibility = View.VISIBLE
             pbFile.progress = 0
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1060,10 +1193,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("允许写入隐藏文件夹")
-            .setMessage("Android 不允许相册接口创建点号开头的文件夹。请开启“所有文件访问权限”，才能把成品直接保存到 Movies/.响度均衡。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("去开启") { _, _ ->
+            .setTitle(R.string.perm_hidden_title)
+            .setMessage(R.string.perm_hidden_msg)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(R.string.perm_hidden_go) { _, _ ->
                 val intent = Intent(
                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:$packageName"),
@@ -1079,9 +1212,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHiddenStoragePermissionMessage() {
         AlertDialog.Builder(this)
-            .setTitle("没有存储权限")
-            .setMessage("未获得权限，无法写入真正的 Movies/.响度均衡 隐藏文件夹。你可以取消勾选“隐藏视频”后保存到普通文件夹。")
-            .setPositiveButton("知道了", null)
+            .setTitle(R.string.perm_hidden_denied_title)
+            .setMessage(R.string.perm_hidden_denied_msg)
+            .setPositiveButton(R.string.dialog_got_it, null)
             .show()
     }
 
@@ -1090,12 +1223,9 @@ class MainActivity : AppCompatActivity() {
         val available = StatFs(cacheDir.absolutePath).availableBytes
         if (required > 0 && available < required) {
             AlertDialog.Builder(this)
-                .setTitle("存储空间不足")
-                .setMessage(
-                    "本次处理预计至少需要 ${formatBytes(required)} 可用空间，" +
-                        "当前约有 ${formatBytes(available)}。请清理空间后再试。"
-                )
-                .setPositiveButton("知道了", null)
+                .setTitle(R.string.storage_low_title)
+                .setMessage(getString(R.string.storage_low_msg, formatBytes(required), formatBytes(available)))
+                .setPositiveButton(R.string.dialog_got_it, null)
                 .show()
             return
         }
@@ -1132,16 +1262,20 @@ class MainActivity : AppCompatActivity() {
                     isAudio = file.isAudio,
                 )
             },
+            parallelJobs = settings.getInt(
+                SettingsPanel.KEY_PARALLEL_JOBS,
+                SettingsPanel.DEFAULT_PARALLEL_JOBS,
+            ).coerceIn(SettingsPanel.MIN_PARALLEL_JOBS, SettingsPanel.MAX_PARALLEL_JOBS),
         )
         cancelRequested.set(false)
         setUiBusy(true)
         tvLog.text = ""
-        tvStage.text = "准备处理…"
+        tvStage.text = getString(R.string.stage_preparing_ellipsis)
         try {
             ProcessingService.start(this, request)
         } catch (e: Exception) {
             ProcessingService.acknowledgeResult(request.runId)
-            log("任务启动失败：${e.message ?: "未知错误"}")
+            log(getString(R.string.log_start_failed, e.message ?: getString(R.string.unknown_error)))
             setUiBusy(false)
             refreshFileList()
         }

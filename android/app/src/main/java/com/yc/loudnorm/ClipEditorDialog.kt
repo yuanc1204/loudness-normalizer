@@ -100,7 +100,7 @@ fun showClipEditorDialog(
     var videoFailed = false
 
     val video = VideoView(context).apply {
-        contentDescription = "视频裁剪预览"
+        contentDescription = context.getString(R.string.clip_preview_desc)
         layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -110,7 +110,7 @@ fun showClipEditorDialog(
     val stillFrame = ImageView(context).apply {
         setBackgroundColor(Color.BLACK)
         scaleType = ImageView.ScaleType.FIT_CENTER
-        contentDescription = "当前时间点的视频画面"
+        contentDescription = context.getString(R.string.clip_frame_desc)
         layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -118,7 +118,7 @@ fun showClipEditorDialog(
         )
     }
     val previewStatus = TextView(context).apply {
-        text = "正在载入预览…"
+        text = context.getString(R.string.clip_loading_preview)
         textSize = 12f
         setTextColor(Color.WHITE)
         setBackgroundColor(0x99000000.toInt())
@@ -145,14 +145,14 @@ fun showClipEditorDialog(
         gravity = Gravity.CENTER
         setPadding(0, 6.dp(), 0, 4.dp())
     }
-    val setCover = rowButton("此帧设为封面")
+    val setCover = rowButton(context.getString(R.string.clip_set_cover))
     val coverStatus = TextView(context).apply {
         textSize = 11f
         gravity = Gravity.CENTER
         setPadding(0, 0, 0, 3.dp())
     }
     val timeline = SegmentTimelineView(context).apply {
-        contentDescription = "裁剪时间轴，可拖动定位"
+        contentDescription = context.getString(R.string.clip_timeline_desc)
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             58.dp(),
@@ -162,11 +162,11 @@ fun showClipEditorDialog(
         textSize = 12f
         setPadding(0, 5.dp(), 0, 2.dp())
     }
-    val play = rowButton("播放")
-    val split = rowButton("分割")
-    val delete = rowButton("删除选中段")
-    val undo = rowButton("撤销")
-    val reset = rowButton("全部恢复")
+    val play = rowButton(context.getString(R.string.clip_play))
+    val split = rowButton(context.getString(R.string.clip_split))
+    val delete = rowButton(context.getString(R.string.clip_delete))
+    val undo = rowButton(context.getString(R.string.clip_undo))
+    val reset = rowButton(context.getString(R.string.clip_reset))
 
     val primaryControls = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -196,7 +196,7 @@ fun showClipEditorDialog(
         addView(coverStatus)
         addView(
             TextView(context).apply {
-                text = "拖动时间轴定位。在不需要范围的两端分别点“分割”，再点蓝色片段并删除。"
+                text = context.getString(R.string.clip_guide)
                 textSize = 12f
                 setPadding(0, 2.dp(), 0, 5.dp())
             }
@@ -204,7 +204,7 @@ fun showClipEditorDialog(
         addView(timeline)
         addView(
             TextView(context).apply {
-                text = "绿色＝保留　蓝色＝当前片段　暗红＝已删除"
+                text = context.getString(R.string.clip_legend)
                 textSize = 11f
                 gravity = Gravity.CENTER
                 setPadding(0, 4.dp(), 0, 0)
@@ -316,7 +316,7 @@ fun showClipEditorDialog(
                     bitmap?.recycle()
                 } else if (bitmap == null) {
                     if (displayedFrame == null) {
-                        previewStatus.text = "无法取得此位置画面，可尝试点播放"
+                        previewStatus.text = context.getString(R.string.clip_frame_unavailable)
                         previewStatus.visibility = View.VISIBLE
                     }
                 } else {
@@ -342,7 +342,7 @@ fun showClipEditorDialog(
         pendingFramePositionMs = requestedAt
         pendingFrameRequest?.let { handler.removeCallbacks(it) }
         if (displayedFrame == null) {
-            previewStatus.text = "正在生成预览…"
+            previewStatus.text = context.getString(R.string.clip_generating_preview)
             previewStatus.visibility = View.VISIBLE
         }
         val request = Runnable {
@@ -386,11 +386,11 @@ fun showClipEditorDialog(
         val selected = ranges.getOrNull(selectedIndex)
         timeText.text = "${formatClipTime(currentMs)} / ${formatClipTime(durationMs)}"
         summary.text = buildString {
-            append("保留 ${ranges.size} 段，共 ${formatClipTime(keptMs)}")
+            append(context.getString(R.string.clip_summary_kept, ranges.size, formatClipTime(keptMs)))
             if (selected != null) {
-                append("　当前：${formatClipTime(selected.startMs)}～${formatClipTime(selected.endMs)}")
+                append(context.getString(R.string.clip_summary_current, formatClipTime(selected.startMs), formatClipTime(selected.endMs)))
             } else {
-                append("　当前位置已删除")
+                append(context.getString(R.string.clip_summary_deleted))
             }
         }
         val canSplit = selected != null &&
@@ -402,12 +402,12 @@ fun showClipEditorDialog(
         reset.isEnabled = ranges.size != 1 || ranges[0] != ClipRange(0L, durationMs)
         play.isEnabled = !videoFailed
         setCover.isEnabled = selected != null
-        coverStatus.text = coverPositionMs?.let { "已选成品封面：${formatClipTime(it)}（快速取附近关键帧）" }
-            ?: "未自选封面"
+        coverStatus.text = coverPositionMs?.let { context.getString(R.string.clip_cover_selected, formatClipTime(it)) }
+            ?: context.getString(R.string.clip_cover_none)
         play.text = when {
-            videoFailed -> "无法播放"
-            video.isPlaying -> "暂停"
-            else -> "播放"
+            videoFailed -> context.getString(R.string.clip_unplayable)
+            video.isPlaying -> context.getString(R.string.clip_pause)
+            else -> context.getString(R.string.clip_play)
         }
     }
 
@@ -451,7 +451,7 @@ fun showClipEditorDialog(
 
     play.setOnClickListener {
         if (!videoReady) {
-            Toast.makeText(context, "视频仍在载入，请稍候", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.clip_toast_loading, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
         }
         if (video.isPlaying) {
@@ -495,14 +495,14 @@ fun showClipEditorDialog(
             requestStillFrame(currentMs)
         }
         if (!isPositionKept(currentMs)) {
-            Toast.makeText(context, "已删除位置不能设为封面", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.clip_toast_cover_deleted, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
         }
         coverPositionMs = currentMs.coerceAtMost(
             (durationMs - VIDEO_COVER_LEAD_MS).coerceAtLeast(0L)
         )
         refreshUi()
-        Toast.makeText(context, "已选择此位置，成品将快速采用附近关键帧", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.clip_toast_cover_ok, Toast.LENGTH_SHORT).show()
     }
 
     split.setOnClickListener {
@@ -511,7 +511,7 @@ fun showClipEditorDialog(
         if (range == null || currentMs - range.startMs < MIN_CLIP_PART_MS ||
             range.endMs - currentMs < MIN_CLIP_PART_MS
         ) {
-            Toast.makeText(context, "请把分割点放在片段内部", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.clip_toast_split_inside, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
         }
         pushHistory()
@@ -524,11 +524,11 @@ fun showClipEditorDialog(
 
     delete.setOnClickListener {
         if (selectedIndex !in ranges.indices) {
-            Toast.makeText(context, "请先点选要删除的片段", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.clip_toast_select_segment, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
         }
         if (ranges.size == 1) {
-            Toast.makeText(context, "至少要保留一段；整段不要可在主列表点 ×", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, R.string.clip_toast_keep_one, Toast.LENGTH_LONG).show()
             return@setOnClickListener
         }
         pushHistory()
@@ -562,10 +562,10 @@ fun showClipEditorDialog(
     }
 
     val dialog = AlertDialog.Builder(context)
-        .setTitle("裁剪：$fileName")
+        .setTitle(context.getString(R.string.clip_title, fileName))
         .setView(root)
-        .setNegativeButton("取消", null)
-        .setPositiveButton("完成", null)
+        .setNegativeButton(R.string.dialog_cancel, null)
+        .setPositiveButton(R.string.dialog_done, null)
         .create()
 
     video.setOnPreparedListener { player ->
@@ -587,7 +587,7 @@ fun showClipEditorDialog(
         videoFailed = true
         stillFrame.visibility = View.VISIBLE
         requestStillFrame(currentMs)
-        Toast.makeText(context, "动态播放不可用，已切换为逐帧预览", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, R.string.clip_toast_frame_fallback, Toast.LENGTH_LONG).show()
         refreshUi()
         true
     }
@@ -595,7 +595,7 @@ fun showClipEditorDialog(
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val normalized = normalizeClipRanges(ranges, durationMs)
             if (normalized.isEmpty()) {
-                Toast.makeText(context, "至少要保留一段视频", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, R.string.clip_toast_keep_one_short, Toast.LENGTH_SHORT).show()
             } else {
                 val retainedCover = coverPositionMs?.takeIf { isPositionKept(it, normalized) }
                 onApply(normalized, retainedCover)
