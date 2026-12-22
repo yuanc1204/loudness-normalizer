@@ -54,6 +54,7 @@ data class ProcessingRequest(
     val target: Double,
     val strength: Double,
     val repair: Boolean,
+    val gentlePitch: Boolean,
     val fastMode: Boolean,
     val hideVideos: Boolean,
     val customOutputTreeUri: String?,
@@ -64,6 +65,7 @@ data class ProcessingRequest(
         put("target", target)
         put("strength", strength)
         put("repair", repair)
+        put("gentlePitch", gentlePitch)
         put("fastMode", fastMode)
         put("hideVideos", hideVideos)
         customOutputTreeUri?.let { put("customOutputTreeUri", it) }
@@ -124,6 +126,7 @@ data class ProcessingRequest(
                     target = root.getDouble("target"),
                     strength = root.getDouble("strength"),
                     repair = root.getBoolean("repair"),
+                    gentlePitch = root.optBoolean("gentlePitch", false),
                     fastMode = root.optBoolean("fastMode", false),
                     hideVideos = root.optBoolean("hideVideos", false),
                     customOutputTreeUri = root.optString("customOutputTreeUri").ifBlank { null },
@@ -144,7 +147,7 @@ data class BatchResult(
 
 enum class ProcessingPhase(val label: String) {
     PREPARE("准备素材"), COMPOSE("处理画面与封面"), JOIN("拼接视频"),
-    SCAN("扫描响度"), RENDER("合成画面与处理音频"), EXPORT("生成并保存成品"), SAVE("保存成品")
+    PITCH("柔和降调"), SCAN("扫描响度"), RENDER("合成画面与处理音频"), EXPORT("生成并保存成品"), SAVE("保存成品")
 }
 
 data class JobProgress(
@@ -179,6 +182,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     private val fastVideoComposer = FastVideoComposer(appContext)
     private var outputFolderName = "响度均衡"
     private var customOutputTreeUri: Uri? = null
+    private var gentlePitch = false
 
     private class ProcessingCanceledException : RuntimeException()
 
@@ -199,6 +203,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     }
 
     suspend fun process(request: ProcessingRequest): BatchResult = coroutineScope {
+        gentlePitch = request.gentlePitch && !request.repair
         outputFolderName = if (request.hideVideos) ".响度均衡" else "响度均衡"
         customOutputTreeUri = request.customOutputTreeUri?.let(Uri::parse)
         val t0 = System.currentTimeMillis()
@@ -254,8 +259,9 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         }
         callbacks.jobs(jobStates.toList())
         val single = jobs.size == 1
-        if (!single) callbacks.stage("并行处理中（最多 3 个同时）…")
-        val semaphore = Semaphore(3)
+        // 降调要暂存浮点音频，逐个处理以控制缓存与内存峰值。
+        if (!single) callbacks.stage(if (gentlePitch) "逐个降调并均衡…" else "并行处理中（最多 3 个同时）…")
+        val semaphore = Semaphore(if (gentlePitch) 1 else 3)
         val results = jobs.mapIndexed { index, job ->
             async {
                 semaphore.withPermit {
@@ -273,6 +279,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     val file = singleFiles.getOrNull(index - if (doConcat) 1 else 0)
                     val phases = mutableListOf(ProcessingPhase.PREPARE)
                     if (file != null && (file.clipRanges != null || file.coverPositionMs != null)) phases.add(ProcessingPhase.COMPOSE)
+                    if (gentlePitch) phases.add(ProcessingPhase.PITCH)
                     if (!request.repair || file?.isAudio == true) phases.add(ProcessingPhase.SCAN)
                     phases.add(ProcessingPhase.EXPORT)
                     ui.plan(phases)
@@ -999,11 +1006,19 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         fastMode: Boolean,
         onTimeMs: ((Double) -> Unit)?,
         prependSilenceMs: Long = 0L,
+        preparedAudio: File? = null,
     ): FFmpegSession {
         val hasAudio = audioByInput.any { it }
         val args = ArrayList<String>()
         args.addAll(listOf("-hide_banner", "-y", "-i", video.absolutePath))
-        if (hasAudio) {
+        if (preparedAudio != null) {
+            args.addAll(pcmInput(preparedAudio))
+            args.addAll(listOf(
+                "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+                "-af", requireNotNull(audioPostFilter), "-ar", "44100",
+            ))
+            args.addAll(aacArgs(fastMode))
+        } else if (hasAudio) {
             for (provider in inputProviders) args.addAll(listOf("-i", provider()))
             val audioFilter = buildConcatAudioFilter(
                 rangesByInput,
@@ -1694,7 +1709,11 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         val finalOutput = File(cacheDir, "timeline_final_${System.nanoTime()}.mp4")
         val inputProviders = tempCopies.map { file -> ({ file.absolutePath }) }
         val prepWeight = if (repair) 0.75 else 0.70
-        val renderShare = if (repair) 1.0 else 0.85
+        val renderShare = when {
+            repair -> 1.0
+            gentlePitch -> 0.55
+            else -> 0.85
+        }
         val progressLock = Any()
         var renderFraction = 0.0
         var scanFraction = if (repair) 1.0 else 0.0
@@ -1705,11 +1724,13 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             ui.progress(copyWeight + prepWeight * fraction)
         }
 
+        val pcm = if (gentlePitch) File.createTempFile("pitch_", ".pcm", cacheDir) else null
         try {
-            ui.stage(ProcessingPhase.RENDER,
-                if (repair) "快速导出：硬件合成画面…"
-                else "快速导出：并行分析音频与合成画面…"
-            )
+            ui.stage(ProcessingPhase.RENDER, when {
+                repair -> "快速导出：硬件合成画面…"
+                gentlePitch -> "合成画面、柔和降调并扫描响度…"
+                else -> "快速导出：并行分析音频与合成画面…"
+            })
             ui.log(
                 String.format(
                     java.util.Locale.US,
@@ -1738,17 +1759,30 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 )
             }
             val scanTask = if (!repair) async {
+                fun updateScan(fraction: Double) {
+                    synchronized(progressLock) {
+                        scanFraction = maxOf(scanFraction, fraction)
+                    }
+                    updatePreparation()
+                }
+                if (pcm != null) {
+                    // 按最终的裁剪顺序补齐无声片段和封面，避免扫描与封装的时间轴不同。
+                    val source = inputProviders.flatMap { listOf("-i", it()) } + listOf(
+                        "-filter_complex", buildConcatAudioFilter(
+                            rangesByInput, audioByInput, 0, "ajoin", coverLeadMs,
+                        ),
+                        "-map", "[ajoin]",
+                    )
+                    preparePitch(pcm, source, totalDuration) { updateScan(.85 * it) }
+                    ui.log("  拼接音频已完成柔和降调")
+                    return@async scanAudio(pcmInput(pcm), totalDuration) { updateScan(.85 + .15 * it) }
+                }
                 scanConcatAudio(
                     inputProviders = inputProviders,
                     rangesByInput = rangesByInput,
                     audioByInput = audioByInput,
                     durationMs = totalDuration,
-                    onProgress = { fraction ->
-                        synchronized(progressLock) {
-                            scanFraction = maxOf(scanFraction, fraction)
-                        }
-                        updatePreparation()
-                    },
+                    onProgress = ::updateScan,
                     logFn = ui.log,
                     prependSilenceMs = coverLeadMs,
                 )
@@ -1809,6 +1843,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     rangesByInput = rangesByInput,
                     audioByInput = audioByInput,
                     audioPostFilter = audioFilter,
+                    preparedAudio = pcm,
                     output = finalOutput,
                     fastMode = fastMode,
                     prependSilenceMs = coverLeadMs,
@@ -1858,6 +1893,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 finalMetadata?.delete()
             }
         } finally {
+            pcm?.delete()
             video.delete()
             finalOutput.delete()
         }
@@ -1908,6 +1944,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 add(ProcessingPhase.PREPARE)
                 if (hasCustomCover && !needsRender) add(ProcessingPhase.COMPOSE)
                 if (needsRender) add(ProcessingPhase.RENDER) else add(ProcessingPhase.JOIN)
+                if (gentlePitch && !needsRender) add(ProcessingPhase.PITCH)
                 if (!repair && !needsRender) add(ProcessingPhase.SCAN)
                 if (!repair || (needsRender && resolvedInfos.any { it.audioMime != null })) add(ProcessingPhase.EXPORT)
                 if (needsRender) add(ProcessingPhase.SAVE)
@@ -2081,6 +2118,37 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         )
     }
 
+    private fun pcmInput(file: File) = listOf(
+        "-f", "f32le", "-ar", "44100", "-ac", "2", "-i", file.absolutePath,
+    )
+
+    /** 解码一次，在同一份缓存内按块降调。扫描和导出都从这份音频读取。 */
+    private fun preparePitch(
+        file: File,
+        sourceArgs: List<String>,
+        duration: Double,
+        progress: (Double) -> Unit,
+    ) {
+        val required = (duration * 44.1 * 8).toLong()
+        val available = cacheDir.usableSpace
+        check(available == 0L || available >= required) {
+            "柔和降调需要约 ${required / 1_000_000 + 1} MB 临时空间，请清理存储后重试"
+        }
+        val decode = runFFmpeg(
+            (listOf("-hide_banner", "-nostats", "-y") + sourceArgs + listOf(
+                "-vn", "-ar", "44100", "-ac", "2", "-c:a", "pcm_f32le", "-f", "f32le", file.absolutePath,
+            )).toTypedArray(),
+            onTimeMs = { ms -> progress(.2 * (ms / duration).coerceIn(0.0, 1.0)) },
+        )
+        check(ReturnCode.isSuccess(decode.returnCode) && file.length() > 0) {
+            "无法解码降调音频，请检查音轨和剩余存储空间"
+        }
+        GentlePitch().process(file) { fraction ->
+            throwIfCancelled()
+            progress(.2 + .8 * fraction)
+        }
+    }
+
     private fun processInput(
         input: () -> String,
         name: String,
@@ -2093,33 +2161,68 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         audioBitrate: Int = 192_000,
     ): Boolean {
         val duration = durationMs.coerceAtLeast(1L).toDouble()
-        ui.log("正在扫描中，请稍等")
-        ui.stage(ProcessingPhase.SCAN, "扫描响度…")
+        val pcm = if (gentlePitch) File.createTempFile("pitch_", ".pcm", cacheDir) else null
+        try {
+            val remaining = if (pcm == null) ui else {
+                ui.stage(ProcessingPhase.PITCH, "正在柔和降调…")
+                // 补齐原音轨相对画面的起始延迟，裸 PCM 本身不携带时间戳。
+                preparePitch(pcm, listOf(
+                    "-i", input(), "-map", "0:a:0", "-af", "aresample=44100:async=1:first_pts=0",
+                ), duration) { ui.progress(.55 * it) }
+                ui.log("  已完成柔和降调")
+                JobUi(ui.log, ui.stage, ui.plan) { ui.progress(.55 + .45 * it) }
+            }
+            return normalizeInput(input, pcm, name, duration, target, strength, fastMode, remaining, isAudio, audioBitrate)
+        } finally {
+            pcm?.delete()
+        }
+    }
+
+    private fun scanAudio(
+        inputArgs: List<String>,
+        duration: Double,
+        progress: (Double) -> Unit,
+    ): List<Engine.Pt> {
         val metadataFile = File(cacheDir, "scan_${System.nanoTime()}.txt")
         val metadataPath = metadataFile.absolutePath.replace("\\", "/").replace(":", "\\:")
-        val points = try {
+        return try {
             val scan = runFFmpeg(
                 arrayOf(
                     "-hide_banner", "-nostats",
-                    "-i", input(),
+                    *inputArgs.toTypedArray(),
                     "-map", "0:a:0",
                     "-af", "ebur128=peak=true:metadata=1,ametadata=mode=print:file='$metadataPath'",
                     "-f", "null", "-",
                 ),
                 onLogLine = { line ->
-                    val match = TIME_LINE_REGEX.find(line)
-                    if (match != null) {
-                        ui.progress(0.2 * match.groupValues[1].toDouble() * 1000.0 / duration)
+                    TIME_LINE_REGEX.find(line)?.let {
+                        progress((it.groupValues[1].toDouble() * 1000.0 / duration).coerceIn(0.0, 1.0))
                     }
                 },
             )
-            if (!ReturnCode.isSuccess(scan.returnCode)) {
-                ui.log("  失败：无法读取音频（文件可能没有声音轨）")
-                return false
-            }
+            check(ReturnCode.isSuccess(scan.returnCode)) { "无法读取音频（文件可能没有声音轨）" }
             if (!metadataFile.exists()) emptyList() else Engine.parseMetadata(metadataFile.readText())
         } finally {
             metadataFile.delete()
+        }
+    }
+
+    private fun normalizeInput(
+        input: () -> String,
+        pcm: File?,
+        name: String,
+        duration: Double,
+        target: Double,
+        strength: Double,
+        fastMode: Boolean,
+        ui: JobUi,
+        isAudio: Boolean,
+        audioBitrate: Int,
+    ): Boolean {
+        ui.log("正在扫描中，请稍等")
+        ui.stage(ProcessingPhase.SCAN, "扫描响度…")
+        val points = scanAudio(pcm?.let(::pcmInput) ?: listOf("-i", input()), duration) {
+            ui.progress(.2 * it)
         }
         if (points.isEmpty()) {
             ui.log("  失败：未取得响度数据")
@@ -2155,16 +2258,13 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     } ?: "${base}_响度未知.$extension"
                 },
             ) { output ->
-                val args = ArrayList<String>()
-                args.addAll(
-                    listOf(
-                        "-hide_banner", "-y",
-                        "-i", input(),
-                        "-map", "0:a:0",
-                        "-af", filter,
-                    )
-                )
+                val args = arrayListOf("-hide_banner", "-y")
+                if (pcm == null || !isAudio) args.addAll(listOf("-i", input()))
+                if (pcm != null) args.addAll(pcmInput(pcm))
+                val audioIndex = if (pcm != null && !isAudio) 1 else 0
+                args.addAll(listOf("-map", "$audioIndex:a:0", "-af", filter))
                 if (!isAudio) args.addAll(listOf("-map", "0:v?", "-c:v", "copy"))
+                if (pcm != null) args.addAll(listOf("-ar", "44100"))
                 args.addAll(aacArgs(fastMode, audioBitrate))
                 args.addAll(listOf("-f", "mp4", output))
                 runFFmpeg(

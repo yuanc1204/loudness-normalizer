@@ -233,7 +233,9 @@ object Engine {
                 cmds.append(String.format(java.util.Locale.US, "%.3f volume volume %s;\n", tt, lin(gg)))
             }
         }
-        cmdFile.writeText(cmds.ifEmpty { StringBuilder("0.01 volume volume 1.0;") }.toString())
+        // 整段增益恒定时直接应用，避免空命令的占位值把增益重置为 1。
+        if (cmds.isEmpty()) return "volume=volume=${lin(knots[0].second)}"
+        cmdFile.writeText(cmds.toString())
         val p = cmdFile.absolutePath.replace("\\", "/").replace(":", "\\:")
         return "asendcmd=f='$p',volume=volume=${lin(knots[0].second)}"
     }

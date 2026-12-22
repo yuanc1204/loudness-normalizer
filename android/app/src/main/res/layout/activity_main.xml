@@ -81,7 +81,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="目标响度：-16 LUFS" />
+            android:text="目标响度：-18 LUFS" />
 
         <TextView
             android:id="@+id/helpTarget"
@@ -99,7 +99,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:max="8"
-        android:progress="4" />
+        android:progress="2" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -163,6 +163,24 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <CheckBox
+            android:id="@+id/cbGentlePitch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="柔和降调"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/helpGentlePitch"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_help_circle"
+            android:gravity="center"
+            android:text="?"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
 
         <CheckBox
             android:id="@+id/cbRepair"

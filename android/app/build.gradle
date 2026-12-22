@@ -17,8 +17,8 @@ android {
         applicationId "com.yc.loudnorm.media"
         minSdk 29
         targetSdk 34
-        versionCode 63
-        versionName "2.13.4"
+        versionCode 66
+        versionName "2.14.0"
         ndk {
             // 只保留手机常见架构，控制 APK 体积
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -52,6 +52,7 @@ android {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     // ffmpeg-kit 官方已停止维护，此为 Maven Central 上的社区镜像（包名改为 com.antonkarpenko.ffmpegkit）
     implementation 'com.antonkarpenko:ffmpeg-kit-min:2.1.0'
     // 画面拼接交给系统 MediaCodec + OpenGL，避免 FFmpeg 在 CPU 上逐帧缩放。

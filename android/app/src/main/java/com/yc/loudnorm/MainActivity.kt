@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvProgressEta: TextView
     private var renderedJobs: List<JobProgress> = emptyList()
     private lateinit var cbRepair: CheckBox
+    private lateinit var cbGentlePitch: CheckBox
     private lateinit var cbConcat: CheckBox
 
     // inConcat：该视频是否被选入拼接组（勾选的视频合并成一个，按列表顺序）
@@ -156,9 +157,10 @@ class MainActivity : AppCompatActivity() {
             (view as TextView).text = if (show) "处理详情 ▾" else "处理详情 ▸"
         }
         cbRepair = findViewById(R.id.cbRepair)
+        cbGentlePitch = findViewById(R.id.cbGentlePitch)
         cbConcat = findViewById(R.id.cbConcat)
 
-        sbTarget.progress = settings.getInt("target_progress", 4).coerceIn(0, sbTarget.max)
+        sbTarget.progress = settings.getInt("target_progress", 2).coerceIn(0, sbTarget.max)
         sbStrength.progress = settings.getInt("strength_progress", 35).coerceIn(0, sbStrength.max)
         tvTarget.text = "目标响度：${targetLufs().toInt()} LUFS"
         tvStrength.text = "均衡力度：${(strength() * 100).toInt()}%"
@@ -172,6 +174,8 @@ class MainActivity : AppCompatActivity() {
             settings.edit().putInt("strength_progress", sbStrength.progress).apply()
         })
         cbRepair.setOnCheckedChangeListener { _, checked ->
+            if (checked) cbGentlePitch.isChecked = false
+            cbGentlePitch.isEnabled = !checked && !busy
             sbTarget.isEnabled = !checked && !busy
             sbStrength.isEnabled = !checked && !busy
             updateStartText()
@@ -188,7 +192,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        setHelp(R.id.helpTarget, "目标响度", "成品希望达到的平均听感响度。-16 LUFS 适合大多数视频和课堂录音；数值越接近 0，声音越响。")
+        setHelp(R.id.helpTarget, "目标响度", "成品的平均听感响度，默认 -18 LUFS。数值越接近 0，声音越响。")
+        setHelp(R.id.helpGentlePitch, "柔和降调", "先自动降低偏高的人声音调，再均衡响度。尽量保留低音和语调起伏。音乐或多人同时说话时可能误判。开启后处理时间和临时存储用量会增加。")
         setHelp(R.id.helpStrength, "均衡力度", "控制小声音段向目标响度靠近的程度。85% 能明显改善忽大忽小，同时保留一些自然起伏；100% 更平整。")
         setHelp(R.id.helpConcat, "视频拼接", "仅对视频生效。勾选后，参与拼接的视频会按列表顺序合成一个文件；可拖动调整顺序。音频不会加入视频拼接。")
         setHelp(
@@ -807,6 +812,7 @@ class MainActivity : AppCompatActivity() {
         btnStart.isEnabled = if (b) !cancelRequested.get() else picked.isNotEmpty()
         sbTarget.isEnabled = !b && !cbRepair.isChecked
         sbStrength.isEnabled = !b && !cbRepair.isChecked
+        cbGentlePitch.isEnabled = !b && !cbRepair.isChecked
         cbRepair.isEnabled = !b && picked.none { it.isAudio }
         cbConcat.isEnabled = !b && picked.count { !it.isAudio } > 1
         rvFiles.visibility = if (b || picked.isEmpty()) View.GONE else View.VISIBLE
@@ -892,6 +898,7 @@ class MainActivity : AppCompatActivity() {
             target = target,
             strength = strength,
             repair = repair,
+            gentlePitch = cbGentlePitch.isChecked && !repair,
             fastMode = fastMode,
             hideVideos = hideVideos,
             customOutputTreeUri = customOutputTreeUri,

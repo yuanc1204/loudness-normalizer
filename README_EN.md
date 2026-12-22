@@ -13,6 +13,7 @@ If Android blocks the installation, follow the system prompt to allow your brows
 
 - Import multiple videos or audio files, or share media directly from Telegram and other apps
 - Segment-based loudness normalization with adjustable target loudness and strength
+- Android defaults to -18 LUFS. Select **Gentle pitch reduction** (`柔和降调`) to lower high-pitched voices before normalization.
 - Copy the original video stream when no trimming is required, avoiding video re-encoding
 - Preview, split, remove, reorder, and concatenate video segments
 - Pick a cover thumbnail for the generated video without re-encoding the full video when no other visual edits are needed
