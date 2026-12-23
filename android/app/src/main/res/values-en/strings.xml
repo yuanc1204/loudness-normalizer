@@ -199,7 +199,10 @@
     <string name="clip_nudge_fwd_1s">+1s</string>
     <string name="clip_timeline_desc">Trim timeline, drag to seek</string>
     <string name="clip_guide">Split at both ends, tap the clip, then check the white outline before deleting.</string>
-    <string name="clip_legend">White frame = Selection · Yellow = Playhead · Red = Removed · ◇ Cover</string>
+    <string name="clip_legend_selected">Selected</string>
+    <string name="clip_legend_playhead">Playhead</string>
+    <string name="clip_legend_removed">Removed</string>
+    <string name="clip_legend_cover">Cover</string>
     <string name="clip_summary_kept">%1$d clip(s) kept · %2$s</string>
     <string name="clip_summary_current">\nSelected clip %1$d · %2$s–%3$s</string>
     <string name="clip_summary_deleted">\nCurrent position removed</string>

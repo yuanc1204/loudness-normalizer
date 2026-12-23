@@ -152,14 +152,51 @@
             android:layout_marginTop="6dp"
             android:contentDescription="@string/clip_timeline_desc" />
 
-        <TextView
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center"
-            android:text="@string/clip_legend"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="11sp" />
+            android:layout_marginTop="6dp">
+
+            <TextView
+                android:id="@+id/legendSelected"
+                style="@style/ClipLegendItem"
+                android:drawableStart="@drawable/ic_clip_selected"
+                android:text="@string/clip_legend_selected" />
+
+            <TextView
+                android:id="@+id/legendPlayhead"
+                style="@style/ClipLegendItem"
+                android:drawableStart="@drawable/ic_clip_playhead"
+                android:text="@string/clip_legend_playhead" />
+
+            <TextView
+                android:id="@+id/legendRemoved"
+                style="@style/ClipLegendItem"
+                android:drawableStart="@drawable/ic_clip_removed"
+                android:text="@string/clip_legend_removed" />
+
+            <TextView
+                android:id="@+id/legendCover"
+                style="@style/ClipLegendItem"
+                android:drawableStart="@drawable/ic_clip_cover"
+                android:text="@string/clip_legend_cover" />
+
+            <!-- 每个图标和说明作为一组换行，避免窄屏或大字体下错位。 -->
+            <androidx.constraintlayout.helper.widget.Flow
+                android:id="@+id/clipLegend"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                app:constraint_referenced_ids="legendSelected,legendPlayhead,legendRemoved,legendCover"
+                app:flow_wrapMode="chain"
+                app:flow_horizontalStyle="packed"
+                app:flow_horizontalGap="14dp"
+                app:flow_verticalGap="6dp"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <TextView
             android:id="@+id/clipSummary"
