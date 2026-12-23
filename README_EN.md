@@ -28,7 +28,7 @@ If Android blocks the installation, follow the system prompt to allow your brows
 <p align="center">
   <a href="docs/screenshots/home-processing.jpg"><img src="docs/screenshots/home-processing.jpg" width="280" alt="Audio and video loudness processing"></a>
   &nbsp;&nbsp;
-  <a href="docs/screenshots/video-trim.jpg"><img src="docs/screenshots/video-trim.jpg" width="280" alt="Video trimming interface"></a>
+  <a href="docs/screenshots/video-trim.jpg"><img src="docs/screenshots/video-trim.jpg" width="280" alt="Trim timeline with a white outline around the first clip and a legend for the playhead, removed sections, and cover frame"></a>
 </p>
 <p align="center"><sub>Loudness processing &nbsp;|&nbsp; Video trimming</sub></p>
 

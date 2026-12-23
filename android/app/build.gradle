@@ -17,7 +17,7 @@ android {
         applicationId "com.yc.loudnorm.media"
         minSdk 29
         targetSdk 34
-        versionCode 78
+        versionCode 79
         versionName "2.18.3"
         manifestPlaceholders = [appLabel: "响度均衡"]
         ndk {

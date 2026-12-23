@@ -28,7 +28,7 @@
 <p align="center">
   <a href="docs/screenshots/home-processing.jpg"><img src="docs/screenshots/home-processing.jpg" width="280" alt="音视频响度处理首页"></a>
   &nbsp;&nbsp;
-  <a href="docs/screenshots/video-trim.jpg"><img src="docs/screenshots/video-trim.jpg" width="280" alt="视频裁剪界面"></a>
+  <a href="docs/screenshots/video-trim.jpg"><img src="docs/screenshots/video-trim.jpg" width="280" alt="视频裁剪时间轴，白框标出选中的第 1 段，下方图例说明播放位置、已删除区间和封面标记"></a>
 </p>
 <p align="center"><sub>音视频响度处理　｜　视频裁剪</sub></p>
 
