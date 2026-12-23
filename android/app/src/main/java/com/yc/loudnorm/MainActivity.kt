@@ -42,6 +42,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.os.ConfigurationCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -116,13 +117,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvProgressEta: TextView
     private lateinit var progressSteps: LinearLayout
     private lateinit var outputActionsGroup: View
-    private lateinit var outputListContainer: LinearLayout
     private lateinit var btnOpenOutput: MaterialButton
     private lateinit var btnShareOutput: MaterialButton
     private lateinit var logSection: View
     private lateinit var tvLog: TextView
     private var renderedJobs: List<JobProgress> = emptyList()
     private var lastRenderedState: ProcessingService.ProcessingState? = null
+    private var stopDialog: androidx.appcompat.app.AlertDialog? = null
     private var appliedLocaleTag: String = ""
 
     private data class UiSnapshot(
@@ -223,9 +224,9 @@ class MainActivity : AppCompatActivity() {
             gentlePitch = savedInstanceState?.getBoolean("gentle_pitch", false) ?: false,
             fineTuneExpanded = savedInstanceState?.getBoolean("fine_tune_expanded", false) ?: false,
             logExpanded = false,
-            logVisible = false,
-            logText = "",
-            hadProgressCard = false,
+            logVisible = viewModel.completed != null,
+            logText = viewModel.completed?.log.orEmpty(),
+            hadProgressCard = viewModel.completed != null,
             processScrollY = 0,
             settingsScrollY = 0,
         )
@@ -362,7 +363,6 @@ class MainActivity : AppCompatActivity() {
         tvProgressEta = findViewById(R.id.tvProgressEta)
         progressSteps = findViewById(R.id.progressSteps)
         outputActionsGroup = findViewById(R.id.outputActionsGroup)
-        outputListContainer = findViewById(R.id.outputListContainer)
         btnOpenOutput = findViewById(R.id.btnOpenOutput)
         btnShareOutput = findViewById(R.id.btnShareOutput)
         logSection = findViewById(R.id.logSection)
@@ -460,10 +460,7 @@ class MainActivity : AppCompatActivity() {
         setHelp(R.id.helpRepair, getString(R.string.help_repair_title), getString(R.string.help_repair_msg))
         btnStart.setOnClickListener {
             if (busy) {
-                ProcessingService.cancel()
-                cancelRequested.set(true)
-                tvStage.text = getString(R.string.stage_cancelling)
-                updateStartText()
+                confirmStop()
             } else if (!preparingStart) {
                 startProcessingWithStorageCheck()
             }
@@ -497,7 +494,7 @@ class MainActivity : AppCompatActivity() {
         refreshFileList()
 
         if (busy || snapshot.hadProgressCard) {
-            val stateToRender = ProcessingService.state.value.takeIf { it.runId != 0L } ?: lastRenderedState
+            val stateToRender = ProcessingService.state.value.takeIf { it.runId != 0L } ?: lastRenderedState ?: viewModel.completed
             if (stateToRender != null) {
                 renderProgress(stateToRender)
             }
@@ -523,12 +520,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopDialog?.dismiss()
         pendingUndoFile?.let { file ->
             if (picked.indexOf(file) < 0) file.thumbnail?.recycle()
         }
         pendingUndoFile = null
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun confirmStop() {
+        val state = ProcessingService.state.value
+        if (!state.running || state.cancelRequested || stopDialog?.isShowing == true) return
+        stopDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.stop_title)
+            .setMessage(R.string.stop_body)
+            .setNegativeButton(R.string.stop_dismiss, null)
+            .setPositiveButton(R.string.stop_confirm) { _, _ ->
+                if (ProcessingService.state.value.runId == state.runId) ProcessingService.cancel()
+            }
+            .show()
     }
 
     private fun confirmClearFiles() {
@@ -569,8 +580,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.toggleLog).text = getString(R.string.log_toggle_collapsed)
         renderedJobs = emptyList()
         lastRenderedState = null
+        viewModel.completed = null
         outputActionsGroup.visibility = View.GONE
-        outputListContainer.removeAllViews()
     }
 
     private fun isRepairMode() = modeToggle.checkedButtonId == R.id.btnModeRepair
@@ -604,6 +615,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             ProcessingService.state.collect { state ->
                 if (state.runId == 0L) return@collect
+                if (!state.running || state.cancelRequested) stopDialog?.dismiss()
                 cancelRequested.set(state.cancelRequested)
                 if (state.running) {
                     preparingStart = false
@@ -620,30 +632,24 @@ class MainActivity : AppCompatActivity() {
                 val result = state.result ?: return@collect
                 preparingStart = false
                 if (tvLog.text.toString() != state.log) tvLog.text = state.log
-                if (!result.cancelled) {
-                    val allSucceeded = result.success && result.failedUriTexts.isEmpty()
-                    if (allSucceeded) {
-                        picked.forEach { it.thumbnail?.recycle() }
-                        picked.clear()
-                    } else if (result.failedUriTexts.isNotEmpty()) {
-                        val failedSet = result.failedUriTexts.toSet()
-                        val iterator = picked.iterator()
-                        while (iterator.hasNext()) {
-                            val file = iterator.next()
-                            if (file.uri.toString() in failedSet) {
-                                file.failedHint = getString(R.string.meta_last_failed)
-                            } else {
-                                file.thumbnail?.recycle()
-                                iterator.remove()
-                            }
-                        }
-                    } else {
-                        picked.forEach { it.failedHint = getString(R.string.meta_last_failed) }
+                viewModel.completed = state
+                val saved = result.completedInputs()
+                val iterator = picked.iterator()
+                while (iterator.hasNext()) {
+                    val file = iterator.next()
+                    if (file.uri.toString() in saved) {
+                        file.thumbnail?.recycle()
+                        iterator.remove()
+                    } else if (!result.cancelled) {
+                        file.failedHint = getString(R.string.meta_last_failed)
                     }
                 }
                 setUiBusy(false)
                 renderProgress(state)
                 refreshFileList()
+                progressCard.doOnNextLayout {
+                    if (viewModel.completed?.runId == state.runId) svMain.scrollTo(0, progressCard.top - dp(12))
+                }
                 ProcessingService.acknowledgeResult(state.runId)
             }
         }
@@ -652,11 +658,12 @@ class MainActivity : AppCompatActivity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun renderProgress(state: ProcessingService.ProcessingState) {
+        val previous = lastRenderedState
         lastRenderedState = state
         progressCard.visibility = View.VISIBLE
         logSection.visibility = View.VISIBLE
         val result = state.result
-        val allSucceeded = result?.success == true && result.failedUriTexts.isEmpty()
+        val allSucceeded = result?.success == true
         val percent = if (allSucceeded) 100 else state.progress.coerceAtMost(99)
         pbFile.progress = percent
         tvProgressPercent.text = "$percent%"
@@ -672,11 +679,14 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.stage_batch)
         }
         tvProgressSummary.text = when {
-            single != null -> single.title
+            single != null -> single.output?.name ?: single.title
             state.jobs.isNotEmpty() -> getString(R.string.summary_batch, state.jobs.size, state.jobs.count { it.finished && it.success })
             else -> getString(R.string.summary_loading)
         }
         tvProgressEta.text = when {
+            result?.cancelled == true -> getString(R.string.proc_cancelled_summary, result.outputs.size, state.jobs.size - result.outputs.size)
+            result != null && state.jobs.isNotEmpty() && state.jobs.all { it.finished } ->
+                getString(R.string.proc_batch_summary, result.outputs.size, state.jobs.size - result.outputs.size)
             result != null -> result.notificationText
             state.cancelRequested -> getString(R.string.eta_cancelling)
             else -> buildString {
@@ -693,9 +703,43 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        if (renderedJobs == state.jobs && result == null && !state.cancelRequested) return
+        val stoppingChanged = previous?.cancelRequested != state.cancelRequested
+        if (renderedJobs == state.jobs && result == null && !stoppingChanged) return
+        val oldJobs = renderedJobs
         renderedJobs = state.jobs
+        val outputs = result?.outputs.orEmpty()
+        if (single == null) {
+            if (oldJobs.size != state.jobs.size || previous?.runId != state.runId) progressSteps.removeAllViews()
+            state.jobs.forEachIndexed { i, job ->
+                val existing = progressSteps.getChildAt(i)
+                if (existing != null && oldJobs.getOrNull(i) == job && (!stoppingChanged || job.finished)) {
+                    return@forEachIndexed
+                }
+                val row = existing ?: layoutInflater.inflate(R.layout.item_job_progress, progressSteps, false)
+                    .also { progressSteps.addView(it) }
+                row.bindJob(job, state.cancelRequested, ::openOutput, ::shareOutputs)
+            }
+            if (result != null && outputs.size > 1) {
+                outputActionsGroup.visibility = View.VISIBLE
+                outputActionsGroup.findViewById<View>(R.id.reportPanel).visibility = View.GONE
+                btnOpenOutput.visibility = View.GONE
+                btnShareOutput.text = getString(R.string.btn_share_all, outputs.size)
+                btnShareOutput.setOnClickListener { shareOutputs(outputs) }
+            }
+            return
+        }
+
         progressSteps.removeAllViews()
+        if (result != null && outputs.size == 1) {
+            val output = outputs.single()
+            outputActionsGroup.visibility = View.VISIBLE
+            outputActionsGroup.bindReport(output, expanded = true)
+            btnOpenOutput.visibility = View.VISIBLE
+            btnOpenOutput.setOnClickListener { openOutput(output) }
+            btnShareOutput.text = getString(R.string.btn_share_output)
+            btnShareOutput.setOnClickListener { shareOutputs(outputs) }
+            return
+        }
         val foreground = MaterialColors.getColor(
             progressSteps, com.google.android.material.R.attr.colorOnSurface,
         )
@@ -737,96 +781,18 @@ class MainActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
             progressSteps.addView(row)
         }
-        if (single != null) {
-            single.steps.forEachIndexed { stepIndex, phase ->
-                val done = single.success || stepIndex < index
-                val active = stepIndex == index && !single.finished
-                val status = when {
-                    done -> getString(R.string.status_done)
-                    single.finished && stepIndex == index -> single.status
-                    active && state.cancelRequested -> getString(R.string.status_cancelling)
-                    active -> getString(R.string.status_running)
-                    else -> getString(R.string.status_pending)
-                }
-                addRow(getString(phase.labelRes), status, done, active, stepIndex + 1)
+        single.steps.forEachIndexed { stepIndex, phase ->
+            val done = single.success || stepIndex < index
+            val active = stepIndex == index && !single.finished
+            val status = when {
+                done -> R.string.status_done
+                single.cancelled -> R.string.status_cancelled
+                single.finished && stepIndex == index -> R.string.status_failed
+                active && state.cancelRequested -> R.string.status_cancelling
+                active -> R.string.status_running
+                else -> R.string.status_pending
             }
-        } else {
-            state.jobs.forEachIndexed { jobIndex, job ->
-                val label = if (job.finished) job.title else
-                    "${job.title}\n${job.phase?.let { getString(it.labelRes) } ?: getString(R.string.status_waiting)}"
-                addRow(
-                    label,
-                    if (job.finished) job.status else getString(if (job.phase == null) R.string.status_queued else R.string.status_running),
-                    job.success,
-                    job.phase != null && !job.finished,
-                    jobIndex + 1,
-                )
-            }
-        }
-        renderOutputActions(result?.outputs ?: emptyList())
-    }
-
-    private fun renderOutputActions(outputs: List<ProcessedOutput>) {
-        outputListContainer.removeAllViews()
-        if (outputs.isEmpty()) {
-            outputActionsGroup.visibility = View.GONE
-            return
-        }
-        outputActionsGroup.visibility = View.VISIBLE
-        if (outputs.size == 1) {
-            val single = outputs.first()
-            btnOpenOutput.visibility = View.VISIBLE
-            btnOpenOutput.setOnClickListener { openOutput(single) }
-            btnShareOutput.text = getString(R.string.btn_share_output)
-            btnShareOutput.setOnClickListener { shareOutputs(listOf(single)) }
-            return
-        }
-
-        btnOpenOutput.visibility = View.GONE
-        btnShareOutput.text = getString(R.string.btn_share_all, outputs.size)
-        btnShareOutput.setOnClickListener { shareOutputs(outputs) }
-
-        val onSurface = MaterialColors.getColor(
-            outputListContainer, com.google.android.material.R.attr.colorOnSurface,
-        )
-        val iconTint = ColorStateList.valueOf(
-            MaterialColors.getColor(
-                outputListContainer, com.google.android.material.R.attr.colorOnSurfaceVariant,
-            )
-        )
-        val outValue = android.util.TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
-
-        outputs.forEach { output ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(4), 0, dp(4))
-            }
-            row.addView(TextView(this).apply {
-                text = output.name
-                textSize = 13f
-                setTextColor(onSurface)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(ImageButton(this).apply {
-                setImageResource(R.drawable.ic_play_arrow)
-                imageTintList = iconTint
-                setBackgroundResource(outValue.resourceId)
-                contentDescription = getString(R.string.desc_play_item, output.name)
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                setOnClickListener { openOutput(output) }
-            }, LinearLayout.LayoutParams(dp(38), dp(38)))
-            row.addView(ImageButton(this).apply {
-                setImageResource(R.drawable.ic_share)
-                imageTintList = iconTint
-                setBackgroundResource(outValue.resourceId)
-                contentDescription = getString(R.string.desc_share_item, output.name)
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                setOnClickListener { shareOutputs(listOf(output)) }
-            }, LinearLayout.LayoutParams(dp(38), dp(38)))
-            outputListContainer.addView(row)
+            addRow(getString(phase.labelRes), getString(status), done, active, stepIndex + 1)
         }
     }
 
@@ -947,6 +913,7 @@ class MainActivity : AppCompatActivity() {
         val repair = isRepairMode()
         btnStart.text = getString(
             when {
+                viewModel.completed?.result?.cancelled == true -> R.string.btn_resume_remaining
                 willConcat() && repair -> R.string.btn_concat_repair
                 willConcat() -> R.string.btn_concat_normalize
                 repair -> R.string.btn_start_repair
@@ -1489,9 +1456,11 @@ class MainActivity : AppCompatActivity() {
         fileAdapter.notifyDataSetChanged()
 
         if (b) {
+            viewModel.completed = null
+            renderedJobs = emptyList()
+            progressSteps.removeAllViews()
             progressCard.visibility = View.VISIBLE
             outputActionsGroup.visibility = View.GONE
-            outputListContainer.removeAllViews()
             logSection.visibility = View.VISIBLE
             pbFile.progress = 0
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

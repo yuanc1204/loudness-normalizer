@@ -76,7 +76,7 @@
     <string name="help_pitch_title">柔和降调</string>
     <string name="help_pitch_msg">先自动降低偏高的人声音调，再均衡响度。尽量保留低音和语调起伏。音乐或多人同时说话时可能误判。开启后处理时间和临时存储用量会增加。</string>
     <string name="help_strength_title">均衡力度</string>
-    <string name="help_strength_msg">控制小声音段向目标响度靠近的程度。85% 能明显改善忽大忽小，同时保留一些自然起伏；100% 更平整。</string>
+    <string name="help_strength_msg" formatted="false">控制小声音段向目标响度靠近的程度。85% 能明显改善忽大忽小，同时保留一些自然起伏；100% 更平整。</string>
     <string name="help_concat_title">视频拼接</string>
     <string name="help_concat_msg">仅对视频生效。勾选后，参与拼接的视频会按列表顺序合成一个文件；可拖动调整顺序。音频不会加入视频拼接。</string>
     <string name="help_repair_title">仅修复播放卡顿</string>
@@ -251,7 +251,7 @@
     <string name="proc_mode_single">逐个处理中…</string>
     <string name="proc_mode_parallel">并行处理中（最多 %1$d 个同时）…</string>
     <string name="proc_cancelled_log">已取消处理，未完成的成品和缓存已删除。</string>
-    <string name="proc_cancelled_summary">处理已取消</string>
+    <string name="proc_cancelled_summary">已保留 %1$d 个成品，剩余 %2$d 项可重新处理</string>
     <string name="proc_batch_done">全部完成：成功 %1$d 个，失败 %2$d 个，总耗时 %3$s。</string>
     <string name="proc_batch_summary">成功 %1$d 个，失败 %2$d 个</string>
     <string name="proc_saved_custom">成品已保存到设置的自定义文件夹。</string>
@@ -276,4 +276,25 @@
     <string name="proc_sec_fmt">%1$.1f 秒</string>
     <string name="proc_min_sec_fmt">%1$d分%2$d秒</string>
     <string name="proc_failed_prefix">  失败：%1$s</string>
+    <string name="btn_resume_remaining">处理剩余文件</string>
+    <string name="stop_title">停止本批处理？</string>
+    <string name="stop_body">已完成的成品会保留。下次开始时，只处理剩余文件。</string>
+    <string name="stop_confirm">停止处理</string>
+    <string name="stop_dismiss">继续处理</string>
+    <string name="report_heading">效果报告 · 用时 %1$s</string>
+    <string name="report_loudness">均衡前后  %1$.1f → %2$.1f LUFS</string>
+    <string name="report_loudness_pitch">降调后均衡前  %1$.1f → 均衡后 %2$.1f LUFS</string>
+    <string name="report_final">输出响度  %1$.1f LUFS</string>
+    <string name="report_unknown">未测得有效响度</string>
+    <string name="report_range">响度范围  %1$.1f → %2$.1f LU</string>
+    <string name="report_adjusted">分段调整  %1$d / %2$d 段</string>
+    <string name="report_gain">最大分段增益 +%1$.1f dB</string>
+    <string name="report_pitch">柔和降调  约占总时长 %1$d%%</string>
+    <string name="report_pitch_none">柔和降调  保持原音调</string>
+    <string name="report_pitch_short">柔和降调  不足总时长的 1%</string>
+    <string name="report_repair">仅修复卡顿 · 未均衡响度</string>
+    <string name="report_copied">画面未重新编码</string>
+    <string name="report_rendered">画面已重新编码</string>
+    <string name="report_expand">%1$s  ▾</string>
+    <string name="report_collapse">%1$s  ▴</string>
 </resources>

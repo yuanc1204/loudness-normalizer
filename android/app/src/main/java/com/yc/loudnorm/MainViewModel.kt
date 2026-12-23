@@ -24,6 +24,7 @@ class PickedFile(val uri: Uri, var name: String, val isAudio: Boolean) {
 /** 跨配置变化（如应用内切换中英文、深浅色切换）保留已选文件列表与编辑状态。 */
 class MainViewModel : ViewModel() {
     val picked = mutableListOf<PickedFile>()
+    var completed: ProcessingService.ProcessingState? = null
 
     override fun onCleared() {
         picked.forEach { it.thumbnail?.recycle() }

@@ -1,0 +1,85 @@
+package com.yc.loudnorm
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ProcessingReportTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test fun usesCumulativeEbur128ReadingsAndIsolatesParallelOutputs() {
+        val input = folder.newFile().apply {
+            writeText("""
+                frame:0 pts:0 pts_time:0
+                lavfi.r128.I=-70.000
+                lavfi.r128.LRA=0.000
+                frame:59   pts:260190  pts_time:5.9
+                lavfi.r128.M=-21.753
+                lavfi.r128.S=-21.753
+                lavfi.r128.I=-21.760
+                lavfi.r128.LRA=4.200
+                lavfi.r128.LRA.high=-20.000
+            """.trimIndent())
+        }
+        val output = folder.newFile().apply {
+            writeText("lavfi.r128.I=-25.000\nlavfi.r128.I=-18.230\nlavfi.r128.LRA=3.00")
+        }
+        val audio = JobRecord(listOf("audio"))
+        val video = JobRecord(listOf("clip"))
+        assertEquals(2, audio.readScan(input).size)
+        audio.setSegments(listOf(Engine.Seg(0.0, 10.0, 3.5), Engine.Seg(10.0, 18.0, -0.2)))
+        audio.setPitch(GentlePitch.Summary(18.0, 4.5, 1.5, 3.0, 290.0))
+        video.publish("same.mp4", "file:1", "video/mp4")
+        assertEquals(-18.23, audio.readFinal(output)!!, 0.001)
+        audio.publish("same.m4a", "file:2", "audio/mp4")
+        val report = audio.output!!.report
+        assertEquals(LoudnessReading(-21.76, 4.2), report.before)
+        assertEquals(LoudnessReading(-18.23, 3.0), report.after)
+        assertEquals(1, report.adjusted)
+        assertEquals(2, report.segments)
+        assertEquals(3.5, report.maxBoostDb!!, 0.001)
+        assertEquals(25, report.shiftedPercent)
+        assertTrue(audio.output!!.isAudio)
+        assertFalse(video.output!!.isAudio)
+        assertNull(video.output!!.report.before)
+        assertNull(video.output!!.report.shiftedPercent)
+    }
+
+    @Test fun silenceAndInvalidStatisticsDoNotBecomeFakeMeasurements() {
+        for (value in listOf("-70.000", "-inf", "NaN", "Infinity", "")) {
+            assertEquals(LoudnessReading(), LoudnessReading.read(sequenceOf(
+                "lavfi.r128.I=$value", "lavfi.r128.LRA=0.000",
+            )))
+        }
+    }
+
+    @Test fun progressNeverRegressesOrShowsCompleteBeforePublication() {
+        val a = JobProgress("A", emptyList()).advance(.64)
+        val b = JobProgress("B", emptyList()).advance(.24)
+        assertSame(a, a.advance(.35))
+        assertEquals(64, a.percent)
+        assertEquals(24, b.percent)
+        assertEquals(99, b.advance(1.2).percent)
+        val failed = b.finish(null, false)
+        assertSame(failed, failed.advance(1.0))
+        assertFalse(failed.success)
+        assertFalse(failed.cancelled)
+        assertEquals(24, failed.percent)
+    }
+
+    @Test fun cancellationKeepsPublishedConcatAndOnlyRetriesUnfinishedInputs() {
+        val joined = JobRecord(listOf("a", "b"))
+        joined.publish("result.mp4", "file:1", "video/mp4")
+        val first = JobProgress("combined", emptyList()).finish(joined.output, true)
+        val other = JobProgress("other", emptyList()).advance(.34).finish(null, true)
+        assertTrue(first.success)
+        assertFalse(first.cancelled)
+        assertEquals(100, first.percent)
+        assertTrue(other.cancelled)
+        assertEquals(34, other.percent)
+        val result = BatchResult(false, "", true, listOfNotNull(first.output, other.output))
+        assertEquals(listOf("file:1"), result.outputs.map { it.uriText })
+        assertEquals(listOf("c"), listOf("a", "b", "c").filterNot { it in result.completedInputs() })
+    }
+}

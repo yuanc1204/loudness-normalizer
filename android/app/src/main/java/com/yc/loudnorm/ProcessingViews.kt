@@ -1,0 +1,99 @@
+package com.yc.loudnorm
+
+import android.content.Context
+import android.view.View
+import android.widget.ProgressBar
+import android.widget.TextView
+
+/** 批量列表复用原有行，进度刷新时保留已展开的报告。 */
+internal fun View.bindJob(
+    job: JobProgress,
+    stopping: Boolean,
+    play: (ProcessedOutput) -> Unit,
+    share: (List<ProcessedOutput>) -> Unit,
+) {
+    val output = job.output
+    val title = findViewById<TextView>(R.id.jobTitle)
+    title.text = output?.name ?: job.title
+    val active = job.phase != null && !job.finished
+    val percent = findViewById<TextView>(R.id.jobPercent)
+    percent.visibility = if (active || job.success) View.VISIBLE else View.GONE
+    percent.text = "${job.percent}%"
+    val bar = findViewById<ProgressBar>(R.id.jobBar)
+    bar.visibility = if (active) View.VISIBLE else View.GONE
+    bar.progress = job.percent
+    val stage = findViewById<TextView>(R.id.jobStage)
+    stage.visibility = if (job.success) View.GONE else View.VISIBLE
+    stage.setText(when {
+        job.cancelled -> R.string.status_cancelled
+        job.finished -> R.string.status_failed
+        stopping -> R.string.status_cancelling
+        else -> job.phase?.labelRes ?: R.string.status_queued
+    })
+    if (output == null) return
+    findViewById<View>(R.id.jobPlay).apply {
+        visibility = View.VISIBLE
+        contentDescription = context.getString(R.string.desc_play_item, output.name)
+        setOnClickListener { play(output) }
+    }
+    findViewById<View>(R.id.jobShare).apply {
+        visibility = View.VISIBLE
+        contentDescription = context.getString(R.string.desc_share_item, output.name)
+        setOnClickListener { share(listOf(output)) }
+    }
+    bindReport(output, expanded = false)
+}
+
+internal fun View.bindReport(output: ProcessedOutput, expanded: Boolean) {
+    val panel = findViewById<View>(R.id.reportPanel)
+    panel.visibility = View.VISIBLE
+    val heading = panel.findViewById<TextView>(R.id.reportHeading)
+    val details = panel.findViewById<TextView>(R.id.reportDetails)
+    val ms = output.report.elapsedMs
+    val time = if (ms < 60_000) context.getString(R.string.proc_sec_fmt, ms / 1000.0)
+        else context.getString(R.string.proc_min_sec_fmt, ms / 60000, ms / 1000 % 60)
+    val label = context.getString(R.string.report_heading, time)
+    details.text = context.describeReport(output)
+    fun show(open: Boolean) {
+        details.visibility = if (open) View.VISIBLE else View.GONE
+        heading.text = context.getString(if (open) R.string.report_collapse else R.string.report_expand, label)
+    }
+    show(expanded)
+    heading.setOnClickListener { show(details.visibility != View.VISIBLE) }
+}
+
+private fun Context.describeReport(output: ProcessedOutput): String = buildList<String> {
+    val report = output.report
+    val before = report.before
+    val after = report.after
+    if (before == null) {
+        add(getString(R.string.report_repair))
+    } else {
+        val label = if (report.pitchChanged) R.string.report_loudness_pitch else R.string.report_loudness
+        add(when {
+            after?.integrated == null -> getString(R.string.report_unknown)
+            before.integrated == null -> getString(R.string.report_final, after.integrated)
+            else -> getString(label, before.integrated, after.integrated)
+        })
+        if (before.range != null && after?.range != null) {
+            add(getString(R.string.report_range, before.range, after.range))
+        }
+        if (before.integrated != null) {
+            add(getString(R.string.report_adjusted, report.adjusted, report.segments))
+            report.maxBoostDb?.let { add(getString(R.string.report_gain, it)) }
+        }
+        report.shiftedPercent?.let {
+            add(when {
+                !report.pitchChanged -> getString(R.string.report_pitch_none)
+                it == 0 -> getString(R.string.report_pitch_short)
+                else -> getString(R.string.report_pitch, it)
+            })
+        }
+    }
+    if (!output.isAudio) add(getString(if (report.rendered) R.string.report_rendered else R.string.report_copied))
+    add(when (report.location) {
+        SaveLocation.CUSTOM -> getString(R.string.proc_saved_custom)
+        SaveLocation.HIDDEN -> getString(R.string.proc_saved_hidden, ".响度均衡")
+        SaveLocation.DEFAULT -> getString(if (output.isAudio) R.string.proc_saved_audio else R.string.proc_saved_video)
+    })
+}.joinToString("\n")

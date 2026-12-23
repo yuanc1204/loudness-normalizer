@@ -29,14 +29,6 @@ import kotlinx.coroutines.launch
 /** 持有整批音视频任务，让切换 App、返回桌面或锁屏后仍能可靠处理和通知。 */
 class ProcessingService : Service() {
 
-    data class TaskResult(
-        val success: Boolean,
-        val notificationText: String,
-        val cancelled: Boolean = false,
-        val outputs: List<ProcessedOutput> = emptyList(),
-        val failedUriTexts: List<String> = emptyList(),
-    )
-
     data class ProcessingState(
         val runId: Long = 0L,
         val running: Boolean = false,
@@ -46,7 +38,7 @@ class ProcessingService : Service() {
         val etaText: String = "",
         val jobs: List<JobProgress> = emptyList(),
         val log: String = "",
-        val result: TaskResult? = null,
+        val result: BatchResult? = null,
     )
 
     companion object {
@@ -88,7 +80,7 @@ class ProcessingService : Service() {
             } catch (e: Exception) {
                 mutableState.value = ProcessingState(
                     runId = request.runId,
-                    result = TaskResult(false, "任务启动失败：${e.message ?: "未知错误"}"),
+                    result = BatchResult(false, "任务启动失败：${e.message ?: "未知错误"}"),
                 )
                 throw e
             }
@@ -186,15 +178,21 @@ class ProcessingService : Service() {
         startForeground(NOTIFICATION_ID, buildProgressNotification(0, getString(R.string.stage_preparing_ellipsis)))
 
         if (request == null || request.files.isEmpty()) {
-            complete(TaskResult(false, "任务数据无效"))
+            complete(BatchResult(false, "任务数据无效"))
             return START_NOT_STICKY
         }
 
         processor = VideoProcessor(AppLocale.wrap(applicationContext), object : ProcessingCallbacks {
+            private var completedCount = -1
+
             override fun jobs(jobs: List<JobProgress>) {
                 mutableState.update { if (it.runId == currentRunId) it.copy(jobs = jobs) else it }
-                if (jobs.size > 1) {
-                    stage(getString(R.string.summary_batch, jobs.size, jobs.count { it.finished && it.success }))
+                if (jobs.size > 1 && !mutableState.value.cancelRequested) {
+                    val completed = jobs.count { it.success }
+                    if (completedCount != completed) {
+                        completedCount = completed
+                        stage(getString(R.string.summary_batch, jobs.size, completed))
+                    }
                 }
             }
 
@@ -237,11 +235,10 @@ class ProcessingService : Service() {
                 // 前台服务的工作线程也保持前台优先级，避免切后台后被普通后台线程调度。
                 Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
                 val result = try {
-                    processor!!.process(request).let {
-                        TaskResult(it.success, it.notificationText, it.cancelled, it.outputs, it.failedUriTexts)
-                    }
+                    processor!!.process(request)
                 } catch (e: Exception) {
-                    TaskResult(false, "处理异常：${e.message ?: "未知错误"}")
+                    BatchResult(false, "处理异常：${e.message ?: "未知错误"}",
+                        outputs = mutableState.value.jobs.mapNotNull { it.output })
                 }
                 complete(result)
             } finally {
@@ -346,7 +343,7 @@ class ProcessingService : Service() {
         }
     }
 
-    private fun complete(result: TaskResult) {
+    private fun complete(result: BatchResult) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { complete(result) }
             return

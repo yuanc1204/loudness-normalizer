@@ -76,7 +76,7 @@
     <string name="help_pitch_title">Gentle pitch reduction</string>
     <string name="help_pitch_msg">Automatically lowers high-pitched voices before loudness normalization while preserving lower tones and intonation. Music or overlapping speech may affect detection. Increases processing time and temporary storage usage.</string>
     <string name="help_strength_title">Strength</string>
-    <string name="help_strength_msg">Controls how strongly quieter segments are lifted toward the target loudness. 85% keeps some natural dynamics; 100% sounds flatter.</string>
+    <string name="help_strength_msg" formatted="false">Controls how strongly quieter segments are lifted toward the target loudness. 85% keeps some natural dynamics; 100% sounds flatter.</string>
     <string name="help_concat_title">Video merge</string>
     <string name="help_concat_msg">Applies to videos only. Checked videos are merged in list order into a single file. Drag rows to reorder. Audio files are excluded from video merging.</string>
     <string name="help_repair_title">Repair playback stutter</string>
@@ -251,7 +251,7 @@
     <string name="proc_mode_single">Processing sequentially…</string>
     <string name="proc_mode_parallel">Processing in parallel (up to %1$d jobs)…</string>
     <string name="proc_cancelled_log">Processing cancelled. Incomplete outputs and temp files removed.</string>
-    <string name="proc_cancelled_summary">Cancelled</string>
+    <string name="proc_cancelled_summary">Kept %1$d outputs · %2$d tasks can be retried</string>
     <string name="proc_batch_done">All done: %1$d succeeded, %2$d failed, total time %3$s.</string>
     <string name="proc_batch_summary">%1$d succeeded, %2$d failed</string>
     <string name="proc_saved_custom">Saved to your custom folder.</string>
@@ -276,4 +276,25 @@
     <string name="proc_sec_fmt">%1$.1fs</string>
     <string name="proc_min_sec_fmt">%1$dm %2$ds</string>
     <string name="proc_failed_prefix">  Failed: %1$s</string>
+    <string name="btn_resume_remaining">Process remaining files</string>
+    <string name="stop_title">Stop this batch?</string>
+    <string name="stop_body">Completed outputs will be kept. Only the remaining files will be processed next time.</string>
+    <string name="stop_confirm">Stop processing</string>
+    <string name="stop_dismiss">Keep processing</string>
+    <string name="report_heading">Results · %1$s</string>
+    <string name="report_loudness">Before / after  %1$.1f → %2$.1f LUFS</string>
+    <string name="report_loudness_pitch">After pitch shift  %1$.1f → normalized %2$.1f LUFS</string>
+    <string name="report_final">Output loudness  %1$.1f LUFS</string>
+    <string name="report_unknown">No valid loudness reading</string>
+    <string name="report_range">Loudness range  %1$.1f → %2$.1f LU</string>
+    <string name="report_adjusted">Adjusted  %1$d / %2$d segments</string>
+    <string name="report_gain">Peak segment gain +%1$.1f dB</string>
+    <string name="report_pitch">Pitch lowered for about %1$d%% of the duration</string>
+    <string name="report_pitch_none">Pitch unchanged</string>
+    <string name="report_pitch_short">Pitch lowered for less than 1% of the duration</string>
+    <string name="report_repair">Playback repair · Loudness unchanged</string>
+    <string name="report_copied">Video stream copied</string>
+    <string name="report_rendered">Video re-encoded</string>
+    <string name="report_expand">%1$s  ▾</string>
+    <string name="report_collapse">%1$s  ▴</string>
 </resources>
