@@ -298,7 +298,10 @@ fun showClipEditorDialog(
         summary.text = buildString {
             append(context.getString(R.string.clip_summary_kept, ranges.size, formatClipTime(keptMs)))
             if (selected != null) {
-                append(context.getString(R.string.clip_summary_current, formatClipTime(selected.startMs), formatClipTime(selected.endMs)))
+                append(context.getString(
+                    R.string.clip_summary_current, selectedIndex + 1,
+                    formatClipTime(selected.startMs), formatClipTime(selected.endMs),
+                ))
             } else {
                 append(context.getString(R.string.clip_summary_deleted))
             }
@@ -635,7 +638,7 @@ private fun formatClipTime(ms: Long): String {
     else "%02d:%02d.%d".format(minutes, seconds, tenth)
 }
 
-/** 可直接拖动的片段时间轴；空隙即已删除范围，底部白色菱形标出已选封面位置。 */
+/** 白框标出选中段，黄线定位播放位置，底部菱形标出封面。 */
 class SegmentTimelineView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -644,7 +647,12 @@ class SegmentTimelineView @JvmOverloads constructor(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val coverPath = Path()
+    private val selectionPath = Path()
     private val density = resources.displayMetrics.density
+    // 给首尾片段的外框和播放头留空间。拖动和所有标记共用同一条时间刻度。
+    private val inset get() = minOf(8f * density, width / 4f)
+    private val trackWidth get() = width - 2f * inset
+    private fun timeX(ms: Long) = inset + trackWidth * (ms.toDouble() / durationMs).toFloat()
     private var durationMs = 1L
     private var ranges: List<ClipRange> = emptyList()
     private var selectedIndex = -1
@@ -668,18 +676,18 @@ class SegmentTimelineView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val top = 8f * density
-        val bottom = height - 10f * density
-        val radius = 5f * density
+        val top = 12f * density
+        val bottom = height - 14f * density
+        val radius = 4f * density
 
         paint.style = Paint.Style.FILL
         paint.color = 0xFF6D2E2E.toInt()
-        canvas.drawRoundRect(0f, top, width.toFloat(), bottom, radius, radius, paint)
+        canvas.drawRoundRect(inset, top, width - inset, bottom, radius, radius, paint)
 
         for ((index, range) in ranges.withIndex()) {
-            val left = width * range.startMs.toFloat() / durationMs
-            val right = width * range.endMs.toFloat() / durationMs
-            paint.color = if (index == selectedIndex) 0xFF1976D2.toInt() else 0xFF43A047.toInt()
+            val left = timeX(range.startMs)
+            val right = timeX(range.endMs)
+            paint.color = if (index == selectedIndex) 0xFF08786A.toInt() else 0xFF486A64.toInt()
             canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint)
 
             if (index > 0 && ranges[index - 1].endMs == range.startMs) {
@@ -694,13 +702,18 @@ class SegmentTimelineView @JvmOverloads constructor(
                 paint.color = Color.WHITE
                 paint.textAlign = Paint.Align.CENTER
                 paint.textSize = 12f * density
+                paint.isFakeBoldText = index == selectedIndex
                 val baseline = (top + bottom) / 2f - (paint.descent() + paint.ascent()) / 2f
                 canvas.drawText("${index + 1}", (left + right) / 2f, baseline, paint)
             }
         }
 
+        ranges.getOrNull(selectedIndex)?.let { selected ->
+            drawSelection(canvas, timeX(selected.startMs), timeX(selected.endMs), top, bottom)
+        }
+
         coverPositionMs?.let { coverMs ->
-            val cx = width * coverMs.toFloat() / durationMs
+            val cx = timeX(coverMs)
             paint.style = Paint.Style.STROKE
             paint.color = 0xCCFFFFFF.toInt()
             paint.strokeWidth = 1.5f * density
@@ -723,13 +736,41 @@ class SegmentTimelineView @JvmOverloads constructor(
             canvas.drawPath(coverPath, paint)
         }
 
-        val x = width * positionMs.toFloat() / durationMs
+        val x = timeX(positionMs)
         paint.style = Paint.Style.STROKE
+        paint.color = 0x99000000.toInt()
+        paint.strokeWidth = 4f * density
+        canvas.drawLine(x, 5f * density, x, bottom + 4f * density, paint)
         paint.color = 0xFFFFC107.toInt()
-        paint.strokeWidth = 3f * density
-        canvas.drawLine(x, 0f, x, height.toFloat(), paint)
+        paint.strokeWidth = 2f * density
+        canvas.drawLine(x, 5f * density, x, bottom + 4f * density, paint)
         paint.style = Paint.Style.FILL
         canvas.drawCircle(x, 5f * density, 5f * density, paint)
+    }
+
+    private fun drawSelection(canvas: Canvas, left: Float, right: Float, top: Float, bottom: Float) {
+        // 短片段让两侧粗边向外延伸，避免两边挤在一起盖住片段。
+        val inside = minOf(4f * density, (right - left) * 0.2f)
+        val outside = 7f * density - inside
+        val edge = 3f * density
+        val radius = 5f * density
+        selectionPath.rewind()
+        selectionPath.fillType = Path.FillType.EVEN_ODD
+        selectionPath.addRoundRect(
+            left - outside, top - edge, right + outside, bottom + edge,
+            radius, radius, Path.Direction.CW,
+        )
+        selectionPath.addRoundRect(
+            left + inside, top, right - inside, bottom, edge, edge, Path.Direction.CW,
+        )
+        // 深色细描边让亮色主题下的白框同样清晰。
+        paint.style = Paint.Style.STROKE
+        paint.color = 0xB3223432.toInt()
+        paint.strokeWidth = 2f * density
+        canvas.drawPath(selectionPath, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        canvas.drawPath(selectionPath, paint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -760,7 +801,7 @@ class SegmentTimelineView @JvmOverloads constructor(
     }
 
     private fun updatePosition(x: Float) {
-        val fraction = (x / width).coerceIn(0f, 1f)
+        val fraction = ((x - inset).toDouble() / trackWidth).coerceIn(0.0, 1.0)
         onPositionChanged?.invoke((fraction * durationMs).roundToLong())
     }
 }

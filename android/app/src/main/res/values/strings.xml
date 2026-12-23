@@ -198,11 +198,11 @@
     <string name="clip_nudge_fwd_small">+0.2秒</string>
     <string name="clip_nudge_fwd_1s">+1秒</string>
     <string name="clip_timeline_desc">裁剪时间轴，可拖动定位</string>
-    <string name="clip_guide">拖动时间轴或点微调按钮精确定位。在不需要范围的两端分别点“分割”，再点蓝色片段并删除。</string>
-    <string name="clip_legend">绿色＝保留　蓝色＝当前片段　暗红＝已删除　白菱＝封面</string>
+    <string name="clip_guide">在要删除的部分两端点“分割”，点选片段，确认白框范围后删除。</string>
+    <string name="clip_legend">白框 选中　黄线 播放位置　暗红 已删除　◇ 封面</string>
     <string name="clip_summary_kept">保留 %1$d 段，共 %2$s</string>
-    <string name="clip_summary_current">　当前：%1$s～%2$s</string>
-    <string name="clip_summary_deleted">　当前位置已删除</string>
+    <string name="clip_summary_current">\n已选第 %1$d 段　%2$s～%3$s</string>
+    <string name="clip_summary_deleted">\n当前位置已删除</string>
     <string name="clip_play">播放</string>
     <string name="clip_pause">暂停</string>
     <string name="clip_unplayable">无法播放</string>
