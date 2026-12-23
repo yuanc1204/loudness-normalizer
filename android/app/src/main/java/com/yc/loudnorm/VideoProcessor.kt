@@ -972,7 +972,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         val metadataPath = metadataFile.absolutePath.replace("\\", "/").replace(":", "\\:")
         return try {
             val args = ArrayList<String>()
-            args.addAll(listOf("-hide_banner", "-nostats"))
+            args.addAll(listOf("-hide_banner"))
             for (provider in inputProviders) args.addAll(listOf("-i", provider()))
             val filter = buildConcatAudioFilter(
                 rangesByInput,
@@ -980,12 +980,13 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 inputOffset = 0,
                 outputLabel = "ajoin",
                 prependSilenceMs = prependSilenceMs,
-            ) + ";[ajoin]ebur128=peak=true:metadata=1," +
+            ) + ";[ajoin]ebur128=peak=sample:framelog=quiet:metadata=1," +
                 "ametadata=mode=print:file='$metadataPath'[ascan]"
             args.addAll(
                 listOf(
                     "-filter_complex", filter,
                     "-map", "[ascan]",
+                    "-vn", "-sn", "-dn",
                     "-f", "null", "-",
                 )
             )
@@ -1075,6 +1076,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         onTimeMs: ((Double) -> Unit)?,
         prependSilenceMs: Long = 0L,
         preparedAudio: File? = null,
+        onLogLine: ((String) -> Unit)? = null,
     ): FFmpegSession {
         val hasAudio = audioByInput.any { it }
         val args = ArrayList<String>()
@@ -1101,6 +1103,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     "-map", "0:v:0",
                     "-map", "[aout]",
                     "-c:v", "copy",
+                    // loudnorm 内部以 192 kHz 输出，显式回落到 48 kHz，避免 AAC 协商到 96 kHz
+                    "-ar", "48000",
                 )
             )
             args.addAll(aacArgs(fastMode))
@@ -1119,7 +1123,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             )
         )
         output.delete()
-        return runFFmpeg(args.toTypedArray(), onTimeMs = onTimeMs)
+        return runFFmpeg(args.toTypedArray(), onLogLine = onLogLine, onTimeMs = onTimeMs)
     }
 
     private fun aacArgs(fastMode: Boolean, bitrate: Int = 192_000): List<String> {
@@ -1129,8 +1133,10 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         return args
     }
 
-    /** 纯音频输出不盲目升到 192 kbps，优先沿用源音轨码率，避免课堂录音体积膨胀。 */
-    private fun sourceAudioBitrate(file: ProcessingInput): Int {
+    /** 纯音频输出优先沿用源音轨码率与标准采样率，避免录音体积膨胀或被 loudnorm 升到 96 kHz。 */
+    private fun sourceAudioParams(file: ProcessingInput): Pair<Int, Int> {
+        var bitrate = 0
+        var sampleRate = 0
         try {
             contentResolver.openFileDescriptor(file.uri, "r")?.use { descriptor ->
                 val extractor = MediaExtractor()
@@ -1141,9 +1147,14 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                         val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
                         if (!mime.startsWith("audio/")) continue
                         if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
-                            val bitrate = format.getInteger(MediaFormat.KEY_BIT_RATE)
-                            if (bitrate > 0) return bitrate.coerceIn(32_000, 192_000)
+                            val br = format.getInteger(MediaFormat.KEY_BIT_RATE)
+                            if (br > 0) bitrate = br.coerceIn(32_000, 192_000)
                         }
+                        if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            val sr = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            if (sr in VALID_AAC_SAMPLE_RATES) sampleRate = sr
+                        }
+                        break
                     }
                 } finally {
                     extractor.release()
@@ -1151,12 +1162,14 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             }
         } catch (_: Exception) {
         }
-        val duration = sourceDurationMs(file)
-        val size = contentSize(file.uri)
-        if (duration > 0L && size > 0L) {
-            return (size * 8_000L / duration).toInt().coerceIn(32_000, 192_000)
+        if (bitrate <= 0) {
+            val duration = sourceDurationMs(file)
+            val size = contentSize(file.uri)
+            bitrate = if (duration > 0L && size > 0L) {
+                (size * 8_000L / duration).toInt().coerceIn(32_000, 192_000)
+            } else 64_000
         }
-        return 64_000
+        return bitrate to (if (sampleRate > 0) sampleRate else 48_000)
     }
 
     private fun preciseClipArgs(
@@ -1871,7 +1884,6 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
 
             var audioFilter: String? = null
             var commandFile: File? = null
-            var finalMetadata: File? = null
             if (!repair) {
                 if (points.isNullOrEmpty()) {
                     ui.log("  失败：未取得响度数据")
@@ -1883,11 +1895,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 val volume = Engine.writeGainCmds(knots, commandFile)
                 recordSegments(ui, segments)
                 val measured = Engine.computeMeasured(points, knots)
-                finalMetadata = File(cacheDir, "final_join_${System.nanoTime()}.txt")
-                val finalPath = finalMetadata.absolutePath
-                    .replace("\\", "/").replace(":", "\\:")
-                audioFilter = Engine.buildFilter(target, volume, measured) +
-                    ",ebur128=metadata=1,ametadata=mode=print:file='$finalPath'"
+                audioFilter = Engine.buildFilter(target, volume, measured, printJson = true)
             }
 
             try {
@@ -1895,6 +1903,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     if (repair) "一次封装音频并保存…"
                     else "一次导出：均衡音频并封装…"
                 )
+                val loudnormLog = StringBuilder()
                 val session = runFinalTimelineMux(
                     video = video,
                     inputProviders = inputProviders,
@@ -1905,6 +1914,11 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     output = finalOutput,
                     fastMode = fastMode,
                     prependSilenceMs = coverLeadMs,
+                    onLogLine = if (repair) null else { line ->
+                        if (line.contains("output_i") || line.contains("output_lra")) {
+                            synchronized(loudnormLog) { loudnormLog.appendLine(line) }
+                        }
+                    },
                     onTimeMs = { ms ->
                         ui.progress(
                             finalBase + finalWeight * 0.85 *
@@ -1921,6 +1935,10 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     return@coroutineScope false
                 }
 
+                val loudnormSummary = if (repair) "" else {
+                    synchronized(loudnormLog) { loudnormLog.toString() }
+                        .ifBlank { session.getAllLogsAsString(2000) }
+                }
                 val base = cleanOutputBase("$outBase.mp4")
                 ui.stage(ProcessingPhase.SAVE, appContext.getString(R.string.proc_saving))
                 return@coroutineScope publishPreparedVideo(
@@ -1929,7 +1947,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     ui = ui,
                     finalName = if (repair) null else {
                         {
-                            finalMetadata?.let(ui.record::readFinal)?.let {
+                            ui.record.readFinalLoudnorm(loudnormSummary)?.let {
                                 String.format(java.util.Locale.US, "%s_%.2fLUFS.mp4", base, it)
                             } ?: "${base}_响度未知.mp4"
                         }
@@ -1940,7 +1958,6 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 )
             } finally {
                 commandFile?.delete()
-                finalMetadata?.delete()
             }
         } finally {
             pcm?.delete()
@@ -2153,7 +2170,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         fastMode: Boolean,
         ui: JobUi,
     ): Boolean {
-        val bitrate = sourceAudioBitrate(file)
+        val (bitrate, sampleRate) = sourceAudioParams(file)
         ui.log(appContext.getString(R.string.detail_audio_bitrate, bitrate / 1000))
         return processInput(
             input = { FFmpegKitConfig.getSafParameterForRead(appContext, file.uri) },
@@ -2165,6 +2182,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             ui = ui,
             isAudio = true,
             audioBitrate = bitrate,
+            audioSampleRate = sampleRate,
         )
     }
 
@@ -2233,6 +2251,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         ui: JobUi,
         isAudio: Boolean = false,
         audioBitrate: Int = 192_000,
+        audioSampleRate: Int = 48_000,
     ): Boolean {
         val duration = durationMs.coerceAtLeast(1L).toDouble()
         val pcm = if (gentlePitch) File.createTempFile("pitch_", ".pcm", cacheDir) else null
@@ -2246,7 +2265,10 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 recordPitch(ui, pitchSummary)
                 ui.withProgress { ui.progress(.55 + .45 * it) }
             }
-            return normalizeInput(input, pcm, name, duration, target, strength, fastMode, remaining, isAudio, audioBitrate)
+            return normalizeInput(
+                input, pcm, name, duration, target, strength, fastMode, remaining,
+                isAudio, audioBitrate, audioSampleRate,
+            )
         } finally {
             pcm?.delete()
         }
@@ -2263,17 +2285,14 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         return try {
             val scan = runFFmpeg(
                 arrayOf(
-                    "-hide_banner", "-nostats",
+                    "-hide_banner",
                     *inputArgs.toTypedArray(),
                     "-map", "0:a:0",
-                    "-af", "ebur128=peak=true:metadata=1,ametadata=mode=print:file='$metadataPath'",
+                    "-vn", "-sn", "-dn",
+                    "-af", "ebur128=peak=sample:framelog=quiet:metadata=1,ametadata=mode=print:file='$metadataPath'",
                     "-f", "null", "-",
                 ),
-                onLogLine = { line ->
-                    TIME_LINE_REGEX.find(line)?.let {
-                        progress((it.groupValues[1].toDouble() * 1000.0 / duration).coerceIn(0.0, 1.0))
-                    }
-                },
+                onTimeMs = { ms -> progress((ms / duration).coerceIn(0.0, 1.0)) },
             )
             check(ReturnCode.isSuccess(scan.returnCode)) { "无法读取音频（文件可能没有声音轨）" }
             if (!metadataFile.exists()) emptyList() else record.readScan(metadataFile)
@@ -2293,6 +2312,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         ui: JobUi,
         isAudio: Boolean,
         audioBitrate: Int,
+        audioSampleRate: Int = 48_000,
     ): Boolean {
         ui.stage(ProcessingPhase.SCAN, appContext.getString(R.string.proc_scanning_stage))
         val points = scanAudio(ui.record, pcm?.let(::pcmInput) ?: listOf("-i", input()), duration) {
@@ -2310,20 +2330,19 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         recordSegments(ui, segments)
         val measured = Engine.computeMeasured(points, knots)
 
-        val finalMetadata = File(cacheDir, "final_${System.nanoTime()}.txt")
-        val finalPath = finalMetadata.absolutePath.replace("\\", "/").replace(":", "\\:")
         try {
             ui.stage(ProcessingPhase.EXPORT, appContext.getString(R.string.proc_exporting))
-            val filter = Engine.buildFilter(target, volume, measured) +
-                ",ebur128=metadata=1,ametadata=mode=print:file='$finalPath'"
+            val filter = Engine.buildFilter(target, volume, measured, printJson = true)
             val base = cleanOutputBase(name)
             val extension = if (isAudio) "m4a" else "mp4"
+            val targetSampleRate = if (pcm != null) 44_100 else audioSampleRate
+            var lastLoudnormSummary = ""
             return encodeToGallery(
                 outName = "${base}_处理中.$extension",
                 ui = ui,
                 isAudio = isAudio,
                 finalName = {
-                    ui.record.readFinal(finalMetadata)?.let {
+                    ui.record.readFinalLoudnorm(lastLoudnormSummary)?.let {
                         String.format(java.util.Locale.US, "%s_%.2fLUFS.%s", base, it, extension)
                     } ?: "${base}_响度未知.$extension"
                 },
@@ -2334,17 +2353,26 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 val audioIndex = if (pcm != null && !isAudio) 1 else 0
                 args.addAll(listOf("-map", "$audioIndex:a:0", "-af", filter))
                 if (!isAudio) args.addAll(listOf("-map", "0:v?", "-c:v", "copy"))
-                if (pcm != null) args.addAll(listOf("-ar", "44100"))
+                // loudnorm 内部以 192 kHz 输出，显式指定输出采样率避免 AAC 自动协商为 96 kHz
+                args.addAll(listOf("-ar", targetSampleRate.toString()))
                 args.addAll(aacArgs(fastMode, audioBitrate))
                 args.addAll(listOf("-f", "mp4", output))
-                runFFmpeg(
+                val loudnormLog = StringBuilder()
+                val session = runFFmpeg(
                     args.toTypedArray(),
+                    onLogLine = { line ->
+                        if (line.contains("output_i") || line.contains("output_lra")) {
+                            synchronized(loudnormLog) { loudnormLog.appendLine(line) }
+                        }
+                    },
                     onTimeMs = { ms -> ui.progress(0.2 + 0.8 * ms / duration) },
                 )
+                lastLoudnormSummary = synchronized(loudnormLog) { loudnormLog.toString() }
+                    .ifBlank { session.getAllLogsAsString(2000) }
+                session
             }
         } finally {
             commandFile.delete()
-            finalMetadata.delete()
         }
     }
 
@@ -2362,6 +2390,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     }
 
     companion object {
-        private val TIME_LINE_REGEX = Regex("""t:\s*([\d.]+)\s+TARGET""")
+        private val VALID_AAC_SAMPLE_RATES = setOf(
+            8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+        )
     }
 }

@@ -55,10 +55,12 @@ object Engine {
     /**
      * 从 ametadata=print:file= 写出的扫描文件解析响度时间线，约每 0.1s 一个点。
      * 走文件而不是刮 ffmpeg 日志：并行跑多路时日志管道可能丢行，文件是确定可靠的。
-     * 注意 true_peaks_ch* 是"开播至今最大真峰值"（线性幅度），不是逐帧峰值；
-     * 用它算 measured_TP 只会偏保守（增益换算后取 max 再封顶 -1 dB），不会引起过载。
+     * 兼容 sample_peak*（无 4× 过采样，加 0.5 dB 安全裕量近似真峰值）与 true_peaks_ch*；
+     * 二者均为"开播至今最大峰值"（线性幅度），用它算 measured_TP 偏保守，不会引起过载。
      */
-    fun parseMetadata(text: String): List<Pt> {
+    fun parseMetadata(text: String): List<Pt> = parseMetadata(text.lineSequence())
+
+    fun parseMetadata(lines: Sequence<String>): List<Pt> {
         val out = ArrayList<Pt>(4096)
         var t = -1.0
         var m = -120.0
@@ -67,7 +69,7 @@ object Engine {
         fun flush() {
             if (t >= 0) out.add(Pt(t, m, s, tp))
         }
-        for (line in text.splitToSequence('\n')) {
+        for (line in lines) {
             when {
                 line.startsWith("frame:") -> {
                     flush()
@@ -77,6 +79,14 @@ object Engine {
                 }
                 line.startsWith("lavfi.r128.M=") -> m = metaNum(line, 13)
                 line.startsWith("lavfi.r128.S=") -> s = metaNum(line, 13)
+                line.startsWith("lavfi.r128.sample_peak") -> {
+                    val eq = line.indexOf('=')
+                    val v = if (eq >= 0) line.substring(eq + 1).trim().toDoubleOrNull() else null
+                    if (v != null && v > 0) {
+                        val db = 20 * log10(v) + 0.5
+                        if (db > tp) tp = db
+                    }
+                }
                 line.startsWith("lavfi.r128.true_peaks_ch") -> {
                     val eq = line.indexOf('=')
                     val v = if (eq >= 0) line.substring(eq + 1).trim().toDoubleOrNull() else null
@@ -241,11 +251,17 @@ object Engine {
     }
 
     /** 组装完整滤镜链：分段增益 → 安全限幅 → loudnorm（线性模式，恒定增益）。 */
-    fun buildFilter(target: Double, vol: String, measured: Measured): String {
+    fun buildFilter(
+        target: Double,
+        vol: String,
+        measured: Measured,
+        printJson: Boolean = false,
+    ): String {
         val lraTarget = max(TARGET_LRA, min(50.0, measured.lra.toDouble() + 1))
+        val print = if (printJson) ":print_format=json" else ""
         val loudnorm = "loudnorm=I=$target:LRA=$lraTarget:TP=$TRUE_PEAK:linear=true" +
             ":measured_I=${measured.i}:measured_LRA=${measured.lra}" +
-            ":measured_TP=${measured.tp}:measured_thresh=${measured.thresh}"
+            ":measured_TP=${measured.tp}:measured_thresh=${measured.thresh}$print"
         return "$vol,$SEG_SAFETY,$loudnorm"
     }
 }

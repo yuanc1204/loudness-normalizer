@@ -51,7 +51,50 @@ class ProcessingReportTest {
             assertEquals(LoudnessReading(), LoudnessReading.read(sequenceOf(
                 "lavfi.r128.I=$value", "lavfi.r128.LRA=0.000",
             )))
+            assertEquals(LoudnessReading(), LoudnessReading.readLoudnormJson("""
+                {
+                    "output_i" : "$value",
+                    "output_lra" : "0.00"
+                }
+            """.trimIndent()))
         }
+    }
+
+    @Test fun readsLoudnormJsonOutputAndSamplePeaks() {
+        val log = """
+            [Parsed_loudnorm_2 @ 0x1] {
+                "input_i" : "-24.65",
+                "output_i" : "-15.98",
+                "output_tp" : "-1.52",
+                "output_lra" : "4.30",
+                "normalization_type" : "linear"
+            }
+        """.trimIndent()
+        val record = JobRecord(listOf("video"))
+        assertEquals(-15.98, record.readFinalLoudnorm(log)!!, 0.001)
+        assertEquals(LoudnessReading(-15.98, 4.30), record.report.after)
+
+        val scan = folder.newFile().apply {
+            writeText("""
+                frame:0 pts:0 pts_time:0.1
+                lavfi.r128.M=-20.0
+                lavfi.r128.S=-20.0
+                lavfi.r128.I=-20.0
+                lavfi.r128.LRA=2.5
+                lavfi.r128.sample_peaks_ch0=0.100
+                lavfi.r128.sample_peak=0.100
+            """.trimIndent())
+        }
+        val pts = record.readScan(scan)
+        assertEquals(1, pts.size)
+        assertEquals(-19.5, pts[0].tp, 0.01)
+        assertEquals(LoudnessReading(-20.0, 2.5), record.report.before)
+
+        val filter = Engine.buildFilter(
+            -16.0, "volume=volume=1.0", Engine.Measured("-20.00", "5.00", "-5.00", "-30.00"),
+            printJson = true,
+        )
+        assertTrue(filter.endsWith(":print_format=json"))
     }
 
     @Test fun progressNeverRegressesOrShowsCompleteBeforePublication() {

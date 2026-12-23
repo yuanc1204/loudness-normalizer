@@ -81,15 +81,22 @@ def gated_loudness(m_vals: list[float]) -> float:
     return power_mean_db(vals2 or vals)
 
 
+_RE_EBUR_LINE = re.compile(r"t:\s*([\d.]+)\s+TARGET.*?M:\s*(-?[\d.]+|nan)\s+S:\s*(-?[\d.]+|nan)")
+_RE_PEAK = re.compile(r"(FTPK|SPK):\s*(.+?)(?:TPK:|dBFS|$)")
+_RE_TIME = re.compile(r"time=\s*(\d+):(\d+):([\d.]+)")
+_RE_SPEED = re.compile(r"speed=\s*([\d.e+]+)x")
+
+
 def scan_timeline(audio_src: Path) -> list[tuple[float, float, float, float]]:
-    """扫描全片响度时间线，返回 [(时间, 瞬时响度M, 短时响度S, 真峰值TP), ...]，约每 0.1s 一个点。"""
+    """扫描全片响度时间线，返回 [(时间, 瞬时响度M, 短时响度S, 峰值估算TP), ...]，约每 0.1s 一个点。"""
     r = run([
         "ffmpeg", "-hide_banner", "-nostats", "-i", str(audio_src),
-        "-map", "0:a:0", "-af", "ebur128=peak=true", "-f", "null", "-",
+        "-map", "0:a:0", "-vn", "-sn", "-dn",
+        "-af", "ebur128=peak=sample", "-f", "null", "-",
     ])
     pts = []
     for line in r.stderr.splitlines():
-        m = re.search(r"t:\s*([\d.]+)\s+TARGET.*?M:\s*(-?[\d.]+|nan)\s+S:\s*(-?[\d.]+|nan)", line)
+        m = _RE_EBUR_LINE.search(line)
         if not m:
             continue
         t = float(m.group(1))
@@ -97,11 +104,19 @@ def scan_timeline(audio_src: Path) -> list[tuple[float, float, float, float]]:
         ss = -120.0 if m.group(3) == "nan" else float(m.group(3))
 
         tp = -120.0
-        m_ftpk = re.search(r"FTPK:\s*([-\d.\s]+?)(?:TPK:|$)", line)
-        if m_ftpk:
-            peaks = [float(x) for x in m_ftpk.group(1).split() if x != "nan"]
+        m_pk = _RE_PEAK.search(line)
+        if m_pk:
+            peaks = []
+            for tok in m_pk.group(2).split():
+                try:
+                    v = float(tok)
+                    if math.isfinite(v):
+                        peaks.append(v)
+                except ValueError:
+                    pass
             if peaks:
-                tp = max(peaks)
+                # sample peak 免去 4× 过采样，加 0.5 dB 安全裕量近似真峰值
+                tp = max(peaks) + (0.5 if m_pk.group(1) == "SPK" else 0.0)
         pts.append((t, mm, ss, tp))
     return pts
 
@@ -345,11 +360,12 @@ def process(path: Path, out_dir: Path, target: float, strength: float,
             tmp_path = Path(tmp.name)
         try:
             cmd = [
-                "ffmpeg", "-hide_banner", "-nostats", "-y", "-i", str(path),
+                "ffmpeg", "-hide_banner", "-y", "-i", str(path),
                 "-map", "0:v?", "-map", "0:a:0",
                 "-c:v", "copy",
                 "-af", build_filter(target, vol, measured),
-                "-c:a", "aac", "-b:a", "192k",
+                "-ar", "48000",
+                "-c:a", "aac", "-b:a", "192k", "-aac_coder", "fast",
                 str(tmp_path),
             ]
             proc = subprocess.Popen(
@@ -362,11 +378,11 @@ def process(path: Path, out_dir: Path, target: float, strength: float,
             if proc.stderr:
                 for line in proc.stderr:
                     stderr_lines.append(line)
-                    m_time = re.search(r"time=\s*(\d+):(\d+):([\d.]+)", line)
+                    m_time = _RE_TIME.search(line)
                     if m_time and total_dur > 0:
                         cur_s = int(m_time.group(1)) * 3600 + int(m_time.group(2)) * 60 + float(m_time.group(3))
                         pct = min(100, int(cur_s / total_dur * 100))
-                        m_spd = re.search(r"speed=\s*([\d.e+]+)x", line)
+                        m_spd = _RE_SPEED.search(line)
                         spd = m_spd.group(1) + "x" if m_spd else ""
                         if pct >= last_pct + 25:
                             last_pct = pct

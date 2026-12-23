@@ -6,6 +6,9 @@ import kotlin.math.abs
 /** 同一条处理时间线上的 EBU R128 累计值。静音和未产生的读数保持为空。 */
 data class LoudnessReading(val integrated: Double? = null, val range: Double? = null) {
     companion object {
+        private val LOUDNORM_OUTPUT_I = Regex(""""output_i"\s*:\s*"([^"]+)"""")
+        private val LOUDNORM_OUTPUT_LRA = Regex(""""output_lra"\s*:\s*"([^"]+)"""")
+
         fun read(lines: Sequence<String>): LoudnessReading {
             var integrated: Double? = null
             var range: Double? = null
@@ -17,6 +20,17 @@ data class LoudnessReading(val integrated: Double? = null, val range: Double? = 
                         .trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
                 }
             }
+            return LoudnessReading(integrated, range.takeIf { integrated != null })
+        }
+
+        /** 直接从 loudnorm=print_format=json 的输出日志解析成品响度，免去尾部二次 ebur128 扫描与写盘。 */
+        fun readLoudnormJson(text: String): LoudnessReading {
+            val integrated = LOUDNORM_OUTPUT_I.findAll(text).lastOrNull()
+                ?.groupValues?.get(1)?.trim()?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > -70.0 }
+            val range = LOUDNORM_OUTPUT_LRA.findAll(text).lastOrNull()
+                ?.groupValues?.get(1)?.trim()?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 }
             return LoudnessReading(integrated, range.takeIf { integrated != null })
         }
     }
@@ -48,16 +62,37 @@ internal class JobRecord(
         private set
 
     fun readScan(file: File): List<Engine.Pt> {
-        val text = file.readText()
-        // 最后一帧已有整段累计统计，直接复用扫描结果。
-        report = report.copy(before = LoudnessReading.read(text.substringAfterLast("frame:").lineSequence()))
-        return Engine.parseMetadata(text)
+        var lastIntegrated: Double? = null
+        var lastRange: Double? = null
+        val points = file.bufferedReader().useLines { lines ->
+            Engine.parseMetadata(lines.onEach { line ->
+                when {
+                    line.startsWith("frame:") -> {
+                        lastIntegrated = null
+                        lastRange = null
+                    }
+                    line.startsWith("lavfi.r128.I=") -> lastIntegrated = line.substringAfter('=')
+                        .trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > -70.0 }
+                    line.startsWith("lavfi.r128.LRA=") -> lastRange = line.substringAfter('=')
+                        .trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                }
+            })
+        }
+        // 流式单遍同时取得时间线和最后一帧的整段累计统计，避免大文件整份读入内存。
+        report = report.copy(before = LoudnessReading(lastIntegrated, lastRange.takeIf { lastIntegrated != null }))
+        return points
     }
 
     fun readFinal(file: File): Double? {
         val reading = if (file.exists()) file.useLines { LoudnessReading.read(it) } else null
         report = report.copy(after = reading)
         return reading?.integrated
+    }
+
+    fun readFinalLoudnorm(logText: String): Double? {
+        val reading = LoudnessReading.readLoudnormJson(logText)
+        report = report.copy(after = reading)
+        return reading.integrated
     }
 
     fun setPitch(summary: GentlePitch.Summary) {
