@@ -6,7 +6,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.content.res.Configuration
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -25,7 +25,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -41,7 +40,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.os.ConfigurationCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.ViewModelProvider
@@ -124,7 +122,7 @@ class MainActivity : AppCompatActivity() {
     private var renderedJobs: List<JobProgress> = emptyList()
     private var lastRenderedState: ProcessingService.ProcessingState? = null
     private var stopDialog: androidx.appcompat.app.AlertDialog? = null
-    private var appliedLocaleTag: String = ""
+    private lateinit var uiContext: Context
 
     private data class UiSnapshot(
         val selectedTab: Int,
@@ -139,7 +137,7 @@ class MainActivity : AppCompatActivity() {
         val settingsScrollY: Int,
     )
 
-    private val settingsPanel by lazy { SettingsPanel(this) }
+    private lateinit var settingsPanel: SettingsPanel
     private val viewModel by lazy { ViewModelProvider(this)[MainViewModel::class.java] }
     private val picked: MutableList<PickedFile> get() = viewModel.picked
 
@@ -166,7 +164,7 @@ class MainActivity : AppCompatActivity() {
             if (uris.isNullOrEmpty()) return@registerForActivityResult
             for (u in uris) {
                 if (picked.any { it.uri == u }) continue
-                val name = displayName(u) ?: getString(R.string.fallback_media_name, picked.size + 1)
+                val name = displayName(u) ?: uiContext.getString(R.string.fallback_media_name, picked.size + 1)
                 picked.add(PickedFile(u, name, isAudioUri(u, name)))
                 try {
                     contentResolver.takePersistableUriPermission(
@@ -205,7 +203,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        appliedLocaleTag = currentLocaleTag(resources.configuration)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -238,18 +235,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        val newLocaleTag = currentLocaleTag(newConfig)
-        if (newLocaleTag != appliedLocaleTag) {
-            appliedLocaleTag = newLocaleTag
-            rebuildUiForLocaleChange()
-        }
-    }
-
-    private fun currentLocaleTag(config: Configuration): String =
-        ConfigurationCompat.getLocales(config).toLanguageTags()
-
     /** 切换语言时原地重建视图树，避免 Activity/Window 销毁带来的黑屏闪烁。 */
     private fun rebuildUiForLocaleChange() {
         val snapshot = UiSnapshot(
@@ -268,25 +253,15 @@ class MainActivity : AppCompatActivity() {
         touchHelper.attachToRecyclerView(null)
         rvFiles.adapter = null
         renderedJobs = emptyList()
+        bindContentView(snapshot)
         picked.forEach { file ->
             if (file.failedHint != null) {
-                file.failedHint = getString(R.string.meta_last_failed)
+                file.failedHint = uiContext.getString(R.string.meta_last_failed)
             }
         }
 
-        bindContentView(snapshot)
         restoreScrollBeforeDraw(svMain, snapshot.processScrollY)
         restoreScrollBeforeDraw(tabSettings, snapshot.settingsScrollY)
-
-        val contentRoot = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        if (contentRoot != null) {
-            contentRoot.alpha = 0.88f
-            contentRoot.animate()
-                .alpha(1f)
-                .setDuration(130L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
-        }
     }
 
     private fun restoreScrollBeforeDraw(view: View, scrollY: Int) {
@@ -312,7 +287,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindContentView(snapshot: UiSnapshot) {
-        setContentView(R.layout.activity_main)
+        uiContext = AppLocale.themed(this)
+        settingsPanel = SettingsPanel(uiContext)
+        // 在旧界面仍可见时创建新视图，完成后一次替换，不降低窗口或内容透明度。
+        val root = LayoutInflater.from(uiContext).inflate(
+            R.layout.activity_main, findViewById<ViewGroup>(android.R.id.content), false,
+        )
+        setContentView(root)
 
         bottomNav = findViewById(R.id.bottomNav)
         tabProcess = findViewById(R.id.tabProcess)
@@ -368,7 +349,7 @@ class MainActivity : AppCompatActivity() {
         logSection = findViewById(R.id.logSection)
         tvLog = findViewById(R.id.tvLog)
 
-        settingsPanel.bind(tabSettings) {
+        settingsPanel.bind(tabSettings, ::rebuildUiForLocaleChange) {
             chooseFolder.launch(null)
         }
 
@@ -376,7 +357,7 @@ class MainActivity : AppCompatActivity() {
         toggleLog.setOnClickListener { view ->
             val show = tvLog.visibility != View.VISIBLE
             tvLog.visibility = if (show) View.VISIBLE else View.GONE
-            (view as TextView).text = getString(if (show) R.string.log_toggle_expanded else R.string.log_toggle_collapsed)
+            (view as TextView).text = uiContext.getString(if (show) R.string.log_toggle_expanded else R.string.log_toggle_collapsed)
         }
 
         sbTarget.progress = settings.getInt("target_progress", 2).coerceIn(0, sbTarget.max)
@@ -385,13 +366,13 @@ class MainActivity : AppCompatActivity() {
         syncPresetChipFromSliders()
 
         panelFineTune.visibility = if (snapshot.fineTuneExpanded) View.VISIBLE else View.GONE
-        tvToggleParams.text = getString(if (snapshot.fineTuneExpanded) R.string.toggle_collapse else R.string.toggle_fine_tune)
+        tvToggleParams.text = uiContext.getString(if (snapshot.fineTuneExpanded) R.string.toggle_collapse else R.string.toggle_fine_tune)
         ivToggleParams.rotation = if (snapshot.fineTuneExpanded) 180f else 0f
 
         rowParamHeader.setOnClickListener {
             val expand = panelFineTune.visibility != View.VISIBLE
             panelFineTune.visibility = if (expand) View.VISIBLE else View.GONE
-            tvToggleParams.text = getString(if (expand) R.string.toggle_collapse else R.string.toggle_fine_tune)
+            tvToggleParams.text = uiContext.getString(if (expand) R.string.toggle_collapse else R.string.toggle_fine_tune)
             ivToggleParams.animate().rotation(if (expand) 180f else 0f).setDuration(150).start()
         }
 
@@ -453,11 +434,11 @@ class MainActivity : AppCompatActivity() {
             confirmClearFiles()
         }
 
-        setHelp(R.id.helpTarget, getString(R.string.help_target_title), getString(R.string.help_target_msg))
-        setHelp(R.id.helpGentlePitch, getString(R.string.help_pitch_title), getString(R.string.help_pitch_msg))
-        setHelp(R.id.helpStrength, getString(R.string.help_strength_title), getString(R.string.help_strength_msg))
-        setHelp(R.id.helpConcat, getString(R.string.help_concat_title), getString(R.string.help_concat_msg))
-        setHelp(R.id.helpRepair, getString(R.string.help_repair_title), getString(R.string.help_repair_msg))
+        setHelp(R.id.helpTarget, uiContext.getString(R.string.help_target_title), uiContext.getString(R.string.help_target_msg))
+        setHelp(R.id.helpGentlePitch, uiContext.getString(R.string.help_pitch_title), uiContext.getString(R.string.help_pitch_msg))
+        setHelp(R.id.helpStrength, uiContext.getString(R.string.help_strength_title), uiContext.getString(R.string.help_strength_msg))
+        setHelp(R.id.helpConcat, uiContext.getString(R.string.help_concat_title), uiContext.getString(R.string.help_concat_msg))
+        setHelp(R.id.helpRepair, uiContext.getString(R.string.help_repair_title), uiContext.getString(R.string.help_repair_msg))
         btnStart.setOnClickListener {
             if (busy) {
                 confirmStop()
@@ -481,7 +462,7 @@ class MainActivity : AppCompatActivity() {
         tvLog.text = snapshot.logText
         logSection.visibility = if (snapshot.logVisible || busy) View.VISIBLE else View.GONE
         tvLog.visibility = if (snapshot.logExpanded) View.VISIBLE else View.GONE
-        toggleLog.text = getString(if (snapshot.logExpanded) R.string.log_toggle_expanded else R.string.log_toggle_collapsed)
+        toggleLog.text = uiContext.getString(if (snapshot.logExpanded) R.string.log_toggle_expanded else R.string.log_toggle_collapsed)
 
         if (busy) {
             cardFiles.visibility = View.GONE
@@ -532,7 +513,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmStop() {
         val state = ProcessingService.state.value
         if (!state.running || state.cancelRequested || stopDialog?.isShowing == true) return
-        stopDialog = MaterialAlertDialogBuilder(this)
+        stopDialog = MaterialAlertDialogBuilder(uiContext)
             .setTitle(R.string.stop_title)
             .setMessage(R.string.stop_body)
             .setNegativeButton(R.string.stop_dismiss, null)
@@ -545,11 +526,11 @@ class MainActivity : AppCompatActivity() {
     private fun confirmClearFiles() {
         val hasEdits = picked.any { it.clipRanges != null || it.coverPositionMs != null }
         val message = if (hasEdits) {
-            getString(R.string.clear_confirm_msg_edits, picked.size)
+            uiContext.getString(R.string.clear_confirm_msg_edits, picked.size)
         } else {
-            getString(R.string.clear_confirm_msg, picked.size)
+            uiContext.getString(R.string.clear_confirm_msg, picked.size)
         }
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(uiContext)
             .setTitle(R.string.clear_confirm_title)
             .setMessage(message)
             .setNegativeButton(R.string.dialog_cancel, null)
@@ -577,7 +558,7 @@ class MainActivity : AppCompatActivity() {
         logSection.visibility = View.GONE
         tvLog.text = ""
         tvLog.visibility = View.GONE
-        findViewById<TextView>(R.id.toggleLog).text = getString(R.string.log_toggle_collapsed)
+        findViewById<TextView>(R.id.toggleLog).text = uiContext.getString(R.string.log_toggle_collapsed)
         renderedJobs = emptyList()
         lastRenderedState = null
         viewModel.completed = null
@@ -589,9 +570,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateParamTexts() {
         val lufs = targetLufs().toInt()
         val pct = (strength() * 100).toInt()
-        tvTarget.text = getString(R.string.label_target_lufs, lufs)
-        tvStrength.text = getString(R.string.label_strength, pct)
-        tvParamSummary.text = getString(R.string.param_summary, lufs, pct)
+        tvTarget.text = uiContext.getString(R.string.label_target_lufs, lufs)
+        tvStrength.text = uiContext.getString(R.string.label_strength, pct)
+        tvParamSummary.text = uiContext.getString(R.string.param_summary, lufs, pct)
     }
 
     private fun syncPresetChipFromSliders() {
@@ -641,7 +622,7 @@ class MainActivity : AppCompatActivity() {
                         file.thumbnail?.recycle()
                         iterator.remove()
                     } else if (!result.cancelled) {
-                        file.failedHint = getString(R.string.meta_last_failed)
+                        file.failedHint = uiContext.getString(R.string.meta_last_failed)
                     }
                 }
                 setUiBusy(false)
@@ -661,7 +642,7 @@ class MainActivity : AppCompatActivity() {
         val previous = lastRenderedState
         lastRenderedState = state
         progressCard.visibility = View.VISIBLE
-        logSection.visibility = View.VISIBLE
+        logSection.visibility = if (state.log.isNotBlank()) View.VISIBLE else View.GONE
         val result = state.result
         val allSucceeded = result?.success == true
         val percent = if (allSucceeded) 100 else state.progress.coerceAtMost(99)
@@ -670,39 +651,41 @@ class MainActivity : AppCompatActivity() {
         val single = state.jobs.singleOrNull()
         val index = single?.steps?.indexOf(single.phase) ?: -1
         tvStage.text = when {
-            result?.cancelled == true -> getString(R.string.stage_cancelled)
-            allSucceeded -> getString(R.string.stage_done)
-            result != null -> getString(R.string.stage_partial_fail)
-            state.cancelRequested -> getString(R.string.stage_cancelling)
-            state.jobs.isEmpty() -> getString(R.string.stage_preparing)
-            single != null -> single.phase?.let { getString(it.labelRes) } ?: getString(R.string.stage_preparing)
-            else -> getString(R.string.stage_batch)
+            result?.cancelled == true -> uiContext.getString(R.string.stage_cancelled)
+            allSucceeded -> uiContext.getString(R.string.stage_done)
+            result != null && result.outputs.isEmpty() -> uiContext.getString(R.string.status_failed)
+            result != null -> uiContext.getString(R.string.stage_partial_fail)
+            state.cancelRequested -> uiContext.getString(R.string.stage_cancelling)
+            state.jobs.isEmpty() -> uiContext.getString(R.string.stage_preparing)
+            single != null -> single.phase?.let { uiContext.getString(it.labelRes) } ?: uiContext.getString(R.string.stage_preparing)
+            else -> uiContext.getString(R.string.stage_batch)
         }
         tvProgressSummary.text = when {
             single != null -> single.output?.name ?: single.title
-            state.jobs.isNotEmpty() -> getString(R.string.summary_batch, state.jobs.size, state.jobs.count { it.finished && it.success })
-            else -> getString(R.string.summary_loading)
+            result?.cancelled == true -> uiContext.getString(R.string.proc_cancelled_summary, result.outputs.size, state.jobs.size - result.outputs.size)
+            result != null && state.jobs.isNotEmpty() && !result.success -> uiContext.getString(R.string.proc_batch_summary, result.outputs.size, state.jobs.size - result.outputs.size)
+            state.jobs.isNotEmpty() -> uiContext.getString(R.string.summary_batch, state.jobs.size, state.jobs.count { it.finished && it.success })
+            else -> uiContext.getString(R.string.summary_loading)
         }
         tvProgressEta.text = when {
-            result?.cancelled == true -> getString(R.string.proc_cancelled_summary, result.outputs.size, state.jobs.size - result.outputs.size)
-            result != null && state.jobs.isNotEmpty() && state.jobs.all { it.finished } ->
-                getString(R.string.proc_batch_summary, result.outputs.size, state.jobs.size - result.outputs.size)
-            result != null -> result.notificationText
-            state.cancelRequested -> getString(R.string.eta_cancelling)
+            result != null && state.jobs.isEmpty() -> result.notificationText
+            result != null -> ""
+            state.cancelRequested -> uiContext.getString(R.string.eta_cancelling)
             else -> buildString {
                 if (single != null && index >= 0) {
                     val remaining = single.steps.size - index - 1
                     append(
-                        if (remaining > 0) getString(R.string.eta_step_remaining, index + 1, single.steps.size, remaining)
-                        else getString(R.string.eta_step_last, index + 1, single.steps.size)
+                        if (remaining > 0) uiContext.getString(R.string.eta_step_remaining, index + 1, single.steps.size, remaining)
+                        else uiContext.getString(R.string.eta_step_last, index + 1, single.steps.size)
                     )
                 }
                 if (state.etaText.isNotEmpty()) {
                     if (isNotEmpty()) append("\n")
-                    append(getString(R.string.eta_remaining_prefix, state.etaText))
+                    append(uiContext.getString(R.string.eta_remaining_prefix, state.etaText))
                 }
             }
         }
+        tvProgressEta.visibility = if (tvProgressEta.text.isEmpty()) View.GONE else View.VISIBLE
         val stoppingChanged = previous?.cancelRequested != state.cancelRequested
         if (renderedJobs == state.jobs && result == null && !stoppingChanged) return
         val oldJobs = renderedJobs
@@ -715,7 +698,7 @@ class MainActivity : AppCompatActivity() {
                 if (existing != null && oldJobs.getOrNull(i) == job && (!stoppingChanged || job.finished)) {
                     return@forEachIndexed
                 }
-                val row = existing ?: layoutInflater.inflate(R.layout.item_job_progress, progressSteps, false)
+                val row = existing ?: LayoutInflater.from(uiContext).inflate(R.layout.item_job_progress, progressSteps, false)
                     .also { progressSteps.addView(it) }
                 row.bindJob(job, state.cancelRequested, ::openOutput, ::shareOutputs)
             }
@@ -723,7 +706,7 @@ class MainActivity : AppCompatActivity() {
                 outputActionsGroup.visibility = View.VISIBLE
                 outputActionsGroup.findViewById<View>(R.id.reportPanel).visibility = View.GONE
                 btnOpenOutput.visibility = View.GONE
-                btnShareOutput.text = getString(R.string.btn_share_all, outputs.size)
+                btnShareOutput.text = uiContext.getString(R.string.btn_share_all, outputs.size)
                 btnShareOutput.setOnClickListener { shareOutputs(outputs) }
             }
             return
@@ -736,7 +719,7 @@ class MainActivity : AppCompatActivity() {
             outputActionsGroup.bindReport(output, expanded = true)
             btnOpenOutput.visibility = View.VISIBLE
             btnOpenOutput.setOnClickListener { openOutput(output) }
-            btnShareOutput.text = getString(R.string.btn_share_output)
+            btnShareOutput.text = uiContext.getString(R.string.btn_share_output)
             btnShareOutput.setOnClickListener { shareOutputs(outputs) }
             return
         }
@@ -792,7 +775,7 @@ class MainActivity : AppCompatActivity() {
                 active -> R.string.status_running
                 else -> R.string.status_pending
             }
-            addRow(getString(phase.labelRes), getString(status), done, active, stepIndex + 1)
+            addRow(uiContext.getString(phase.labelRes), uiContext.getString(status), done, active, stepIndex + 1)
         }
     }
 
@@ -803,9 +786,9 @@ class MainActivity : AppCompatActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent.createChooser(intent, getString(R.string.chooser_play_output)))
+            startActivity(Intent.createChooser(intent, uiContext.getString(R.string.chooser_play_output)))
         } catch (_: Exception) {
-            Toast.makeText(this, R.string.toast_no_player, Toast.LENGTH_SHORT).show()
+            Toast.makeText(uiContext, R.string.toast_no_player, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -835,9 +818,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         try {
-            startActivity(Intent.createChooser(intent, getString(R.string.chooser_share_output)))
+            startActivity(Intent.createChooser(intent, uiContext.getString(R.string.chooser_share_output)))
         } catch (_: Exception) {
-            Toast.makeText(this, R.string.toast_no_share_app, Toast.LENGTH_SHORT).show()
+            Toast.makeText(uiContext, R.string.toast_no_share_app, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -856,14 +839,14 @@ class MainActivity : AppCompatActivity() {
         if (uris.isEmpty()) return
         bottomNav.selectedItemId = R.id.nav_process
         if (busy || preparingStart) {
-            val msg = getString(R.string.log_busy_share)
+            val msg = uiContext.getString(R.string.log_busy_share)
             log(msg)
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             return
         }
         for (u in uris) {
             if (picked.any { it.uri == u }) continue
-            val name = displayName(u) ?: getString(R.string.fallback_shared_name, picked.size + 1)
+            val name = displayName(u) ?: uiContext.getString(R.string.fallback_shared_name, picked.size + 1)
             picked.add(PickedFile(u, name, isAudioUri(u, name)))
         }
         hidePreviousResult()
@@ -878,7 +861,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setHelp(viewId: Int, title: String, message: String) {
         findViewById<View>(viewId).setOnClickListener {
-            MaterialAlertDialogBuilder(this)
+            MaterialAlertDialogBuilder(uiContext)
                 .setTitle(title)
                 .setMessage(message)
                 .setPositiveButton(R.string.dialog_got_it, null)
@@ -888,7 +871,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStartText() {
         if (busy) {
-            btnStart.text = getString(if (cancelRequested.get()) R.string.btn_cancelling else R.string.btn_cancel_process)
+            btnStart.text = uiContext.getString(if (cancelRequested.get()) R.string.btn_cancelling else R.string.btn_cancel_process)
             btnStart.isEnabled = !cancelRequested.get()
             btnStart.backgroundTintList = ColorStateList.valueOf(
                 MaterialColors.getColor(btnStart, androidx.appcompat.R.attr.colorError)
@@ -906,12 +889,12 @@ class MainActivity : AppCompatActivity() {
         )
         if (preparingStart) {
             btnStart.isEnabled = false
-            btnStart.text = getString(R.string.stage_preparing_ellipsis)
+            btnStart.text = uiContext.getString(R.string.stage_preparing_ellipsis)
             return
         }
         btnStart.isEnabled = picked.isNotEmpty()
         val repair = isRepairMode()
-        btnStart.text = getString(
+        btnStart.text = uiContext.getString(
             when {
                 viewModel.completed?.result?.cancelled == true -> R.string.btn_resume_remaining
                 willConcat() && repair -> R.string.btn_concat_repair
@@ -1015,7 +998,7 @@ class MainActivity : AppCompatActivity() {
 
             h.cardPreview.isEnabled = !locked && !pf.isAudio
             h.cardPreview.alpha = if (locked) 0.5f else 1f
-            h.cardPreview.contentDescription = if (pf.isAudio) getString(R.string.desc_audio_item, pf.name) else getString(R.string.desc_trim_item, pf.name)
+            h.cardPreview.contentDescription = if (pf.isAudio) uiContext.getString(R.string.desc_audio_item, pf.name) else uiContext.getString(R.string.desc_trim_item, pf.name)
             h.cardPreview.setOnClickListener {
                 val current = picked.getOrNull(h.bindingAdapterPosition) ?: return@setOnClickListener
                 if (!locked && !current.isAudio) showClipEditor(current)
@@ -1063,11 +1046,11 @@ class MainActivity : AppCompatActivity() {
         val anchor = if (actionBar.visibility == View.VISIBLE) actionBar else bottomNav
         Snackbar.make(
             findViewById<View>(android.R.id.content),
-            getString(R.string.snackbar_removed, removed.name),
+            uiContext.getString(R.string.snackbar_removed, removed.name),
             Snackbar.LENGTH_LONG,
         )
             .setAnchorView(anchor)
-            .setAction(R.string.action_undo) {
+            .setAction(uiContext.getString(R.string.action_undo)) {
                 if (busy || preparingStart) return@setAction
                 if (picked.indexOf(removed) < 0) {
                     val insertAt = position.coerceIn(0, picked.size)
@@ -1213,8 +1196,8 @@ class MainActivity : AppCompatActivity() {
         val ranges = pf.clipRanges
         if (ranges != null) {
             val kept = formatShortTime(ranges.sumOf { it.durationMs })
-            parts.add(getString(R.string.meta_video_trimmed, ranges.size, kept))
-            if (pf.coverPositionMs != null) parts.add(getString(R.string.meta_cover_tag))
+            parts.add(uiContext.getString(R.string.meta_video_trimmed, ranges.size, kept))
+            if (pf.coverPositionMs != null) parts.add(uiContext.getString(R.string.meta_cover_tag))
             if (pf.sizeBytes > 0L) parts.add(formatBytes(pf.sizeBytes))
             return parts.joinToString(" · ")
         }
@@ -1222,17 +1205,17 @@ class MainActivity : AppCompatActivity() {
         if (pf.sizeBytes > 0L) parts.add(formatBytes(pf.sizeBytes))
         if (pf.isAudio) {
             parts.add(
-                if (parts.isEmpty()) getString(R.string.meta_audio)
-                else getString(R.string.meta_audio_short)
+                if (parts.isEmpty()) uiContext.getString(R.string.meta_audio)
+                else uiContext.getString(R.string.meta_audio_short)
             )
         } else {
             val hasCover = pf.coverPositionMs != null
             parts.add(
                 when {
-                    hasCover && parts.isNotEmpty() -> getString(R.string.meta_cover_tag)
-                    hasCover -> getString(R.string.meta_video_cover)
-                    parts.isNotEmpty() -> getString(R.string.meta_video_full_short)
-                    else -> getString(R.string.meta_video_full)
+                    hasCover && parts.isNotEmpty() -> uiContext.getString(R.string.meta_cover_tag)
+                    hasCover -> uiContext.getString(R.string.meta_video_cover)
+                    parts.isNotEmpty() -> uiContext.getString(R.string.meta_video_full_short)
+                    else -> uiContext.getString(R.string.meta_video_full)
                 }
             )
         }
@@ -1244,15 +1227,15 @@ class MainActivity : AppCompatActivity() {
         val extension = pf.name.substringAfterLast('.', "")
         val currentBase = pf.name.substringBeforeLast('.', pf.name)
         val padding = dp(20)
-        val input = EditText(this).apply {
+        val input = EditText(uiContext).apply {
             setText(currentBase)
             selectAll()
             setSingleLine(true)
-            hint = getString(R.string.rename_hint)
+            hint = uiContext.getString(R.string.rename_hint)
             filters = arrayOf(android.text.InputFilter.LengthFilter(100))
             setPadding(padding, padding / 2, padding, padding / 2)
         }
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(uiContext)
             .setTitle(R.string.rename_title)
             .setView(input)
             .setNegativeButton(R.string.dialog_cancel, null)
@@ -1271,19 +1254,19 @@ class MainActivity : AppCompatActivity() {
                     input.setSelection(start, end)
                 }
                 when {
-                    newBase.isEmpty() -> showNameError(getString(R.string.rename_err_empty))
+                    newBase.isEmpty() -> showNameError(uiContext.getString(R.string.rename_err_empty))
                     forbiddenIndex >= 0 -> {
                         val invalid = rawBase[forbiddenIndex]
                         val label = when (invalid) {
-                            '\t' -> getString(R.string.rename_err_tab)
-                            '\n' -> getString(R.string.rename_err_newline)
-                            '\r' -> getString(R.string.rename_err_cr)
+                            '\t' -> uiContext.getString(R.string.rename_err_tab)
+                            '\n' -> uiContext.getString(R.string.rename_err_newline)
+                            '\r' -> uiContext.getString(R.string.rename_err_cr)
                             else -> invalid.toString()
                         }
-                        showNameError(getString(R.string.rename_err_forbidden, label), forbiddenIndex)
+                        showNameError(uiContext.getString(R.string.rename_err_forbidden, label), forbiddenIndex)
                     }
                     newBase.endsWith('.') ->
-                        showNameError(getString(R.string.rename_err_trailing_dot), rawBase.lastIndexOf('.'))
+                        showNameError(uiContext.getString(R.string.rename_err_trailing_dot), rawBase.lastIndexOf('.'))
                     else -> {
                         pf.name = if (extension.isEmpty()) newBase else "$newBase.$extension"
                         pf.failedHint = null
@@ -1301,7 +1284,7 @@ class MainActivity : AppCompatActivity() {
     private fun openClipEditorWithDuration(pf: PickedFile, duration: Long) {
         if (busy || preparingStart || picked.indexOf(pf) < 0) return
         if (duration < 500L) {
-            MaterialAlertDialogBuilder(this)
+            MaterialAlertDialogBuilder(uiContext)
                 .setTitle(R.string.trim_error_title)
                 .setMessage(R.string.trim_error_msg)
                 .setPositiveButton(R.string.dialog_got_it, null)
@@ -1312,7 +1295,7 @@ class MainActivity : AppCompatActivity() {
         val isSecondaryConcatItem = concatVideos.size >= 2 && pf.inConcat && concatVideos.firstOrNull() !== pf
         val initial = pf.clipRanges ?: listOf(ClipRange(0L, duration))
         showClipEditorDialog(
-            context = this,
+            context = uiContext,
             uri = pf.uri,
             fileName = pf.name,
             durationMs = duration,
@@ -1341,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (clipEditorLoading) return
         clipEditorLoading = true
-        Toast.makeText(this, R.string.clip_toast_reading_info, Toast.LENGTH_SHORT).show()
+        Toast.makeText(uiContext, R.string.clip_toast_reading_info, Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val duration = try {
                 withContext(Dispatchers.IO) { sourceDurationMs(pf) }
@@ -1396,10 +1379,10 @@ class MainActivity : AppCompatActivity() {
         val videos = picked.count { !it.isAudio }
         val audios = picked.count { it.isAudio }
         tvSelected.text = when {
-            !hasFiles -> getString(R.string.selected_none)
-            videos > 0 && audios > 0 -> getString(R.string.selected_both, videos, audios)
-            videos > 0 -> getString(R.string.selected_videos, videos)
-            else -> getString(R.string.selected_audios, audios)
+            !hasFiles -> uiContext.getString(R.string.selected_none)
+            videos > 0 && audios > 0 -> uiContext.getString(R.string.selected_both, videos, audios)
+            videos > 0 -> uiContext.getString(R.string.selected_videos, videos)
+            else -> uiContext.getString(R.string.selected_audios, audios)
         }
         tvFilesHint.visibility = if (videos > 0) View.VISIBLE else View.GONE
         concatRow.visibility = if (videos > 1) View.VISIBLE else View.GONE
@@ -1484,7 +1467,7 @@ class MainActivity : AppCompatActivity() {
             startProcessing()
             return
         }
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(uiContext)
             .setTitle(R.string.perm_hidden_title)
             .setMessage(R.string.perm_hidden_msg)
             .setNegativeButton(R.string.dialog_cancel, null)
@@ -1503,7 +1486,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHiddenStoragePermissionMessage() {
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(uiContext)
             .setTitle(R.string.perm_hidden_denied_title)
             .setMessage(R.string.perm_hidden_denied_msg)
             .setPositiveButton(R.string.dialog_got_it, null)
@@ -1581,7 +1564,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 preparingStart = false
-                log(getString(R.string.log_start_failed, e.message ?: getString(R.string.unknown_error)))
+                log(uiContext.getString(R.string.log_start_failed, e.message ?: uiContext.getString(R.string.unknown_error)))
                 refreshFileList()
                 return@launch
             }
@@ -1590,9 +1573,9 @@ class MainActivity : AppCompatActivity() {
             val request = prep.first
             if (request == null) {
                 refreshFileList()
-                MaterialAlertDialogBuilder(this@MainActivity)
+                MaterialAlertDialogBuilder(uiContext)
                     .setTitle(R.string.storage_low_title)
-                    .setMessage(getString(R.string.storage_low_msg, formatBytes(prep.second), formatBytes(prep.third)))
+                    .setMessage(uiContext.getString(R.string.storage_low_msg, formatBytes(prep.second), formatBytes(prep.third)))
                     .setPositiveButton(R.string.dialog_got_it, null)
                     .show()
                 return@launch
@@ -1602,12 +1585,12 @@ class MainActivity : AppCompatActivity() {
             cancelRequested.set(false)
             setUiBusy(true)
             tvLog.text = ""
-            tvStage.text = getString(R.string.stage_preparing_ellipsis)
+            tvStage.text = uiContext.getString(R.string.stage_preparing_ellipsis)
             try {
                 ProcessingService.start(this@MainActivity, request)
             } catch (e: Exception) {
                 ProcessingService.acknowledgeResult(request.runId)
-                log(getString(R.string.log_start_failed, e.message ?: getString(R.string.unknown_error)))
+                log(uiContext.getString(R.string.log_start_failed, e.message ?: uiContext.getString(R.string.unknown_error)))
                 setUiBusy(false)
                 refreshFileList()
             }

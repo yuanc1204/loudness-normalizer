@@ -78,19 +78,12 @@ private fun Context.describeReport(output: ProcessedOutput): String = buildList<
         if (before.range != null && after?.range != null) {
             add(getString(R.string.report_range, before.range, after.range))
         }
-        if (before.integrated != null) {
-            add(getString(R.string.report_adjusted, report.adjusted, report.segments))
-            report.maxBoostDb?.let { add(getString(R.string.report_gain, it)) }
-        }
-        report.shiftedPercent?.let {
-            add(when {
-                !report.pitchChanged -> getString(R.string.report_pitch_none)
-                it == 0 -> getString(R.string.report_pitch_short)
-                else -> getString(R.string.report_pitch, it)
-            })
+        if (report.pitchChanged) {
+            val percent = report.shiftedPercent ?: 0
+            add(if (percent == 0) getString(R.string.report_pitch_short)
+                else getString(R.string.report_pitch, percent))
         }
     }
-    if (!output.isAudio) add(getString(if (report.rendered) R.string.report_rendered else R.string.report_copied))
     add(when (report.location) {
         SaveLocation.CUSTOM -> getString(R.string.proc_saved_custom)
         SaveLocation.HIDDEN -> getString(R.string.proc_saved_hidden, ".响度均衡")

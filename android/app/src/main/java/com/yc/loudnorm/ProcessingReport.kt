@@ -33,7 +33,6 @@ data class ProcessingReport(
     val maxBoostDb: Double? = null,
     val shiftedPercent: Int? = null,
     val pitchChanged: Boolean = false,
-    val rendered: Boolean = false,
     val elapsedMs: Long = 0,
 )
 
@@ -59,10 +58,6 @@ internal class JobRecord(
         val reading = if (file.exists()) file.useLines { LoudnessReading.read(it) } else null
         report = report.copy(after = reading)
         return reading?.integrated
-    }
-
-    fun markRendered() {
-        report = report.copy(rendered = true)
     }
 
     fun setPitch(summary: GentlePitch.Summary) {

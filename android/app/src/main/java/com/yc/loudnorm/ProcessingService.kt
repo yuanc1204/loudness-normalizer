@@ -182,7 +182,7 @@ class ProcessingService : Service() {
             return START_NOT_STICKY
         }
 
-        processor = VideoProcessor(AppLocale.wrap(applicationContext), object : ProcessingCallbacks {
+        processor = VideoProcessor(applicationContext, object : ProcessingCallbacks {
             private var completedCount = -1
 
             override fun jobs(jobs: List<JobProgress>) {

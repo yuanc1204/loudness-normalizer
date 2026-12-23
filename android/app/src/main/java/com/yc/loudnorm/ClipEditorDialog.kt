@@ -17,6 +17,7 @@ import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -96,7 +97,8 @@ fun showClipEditorDialog(
     var selectedIndex = 0
     var currentMs = ranges.first().startMs
     var coverPositionMs = initialCoverPositionMs
-    var videoReady = false
+    var previewPlayer: MediaPlayer? = null
+    val playback = ClipPlayback()
     var videoFailed = false
 
     val root = LayoutInflater.from(context).inflate(R.layout.dialog_clip_editor, null)
@@ -280,8 +282,8 @@ fun showClipEditorDialog(
     fun seekPreview(positionMs: Long) {
         currentMs = positionMs.coerceIn(0L, durationMs)
         selectedIndex = findRangeAt(currentMs)
-        if (videoReady) video.seekTo(currentMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-        if (!video.isPlaying) requestStillFrame(currentMs)
+        // 编辑时只抽静帧，避免删除、拖动和随后点播放提交相互覆盖的 seek。
+        requestStillFrame(currentMs)
     }
 
     fun hasUnsavedChanges(): Boolean =
@@ -334,46 +336,47 @@ fun showClipEditorDialog(
         }
         play.text = when {
             videoFailed -> context.getString(R.string.clip_unplayable)
-            video.isPlaying -> context.getString(R.string.clip_pause)
+            playback.playing -> context.getString(R.string.clip_pause)
             else -> context.getString(R.string.clip_play)
         }
     }
 
+    fun seekForPlayback(target: Long) {
+        video.pause()
+        previewPlayer?.seekTo(target, MediaPlayer.SEEK_CLOSEST)
+    }
+
+    fun showPlaybackEnd() {
+        playback.pause()
+        currentMs = ranges.last().endMs
+        selectedIndex = ranges.lastIndex
+        requestStillFrame((currentMs - 1L).coerceAtLeast(ranges.last().startMs))
+        refreshUi()
+    }
+
     val updater = object : Runnable {
         override fun run() {
-            if (!video.isPlaying) {
-                refreshUi()
+            if (!playback.playing || frameClosed.get()) return
+            val jump = playback.advance(ranges, video.currentPosition.toLong())
+            if (!playback.playing) {
+                video.pause()
+                showPlaybackEnd()
                 return
             }
-            val position = video.currentPosition.toLong().coerceIn(0L, durationMs)
-            val index = findRangeAt(position)
-            if (index >= 0) {
-                currentMs = position
-                selectedIndex = index
-            } else {
-                val next = ranges.firstOrNull { it.startMs > position }
-                if (next == null) {
-                    video.pause()
-                    currentMs = ranges.last().endMs
-                    selectedIndex = ranges.lastIndex
-                } else {
-                    currentMs = next.startMs
-                    selectedIndex = ranges.indexOf(next)
-                    video.seekTo(currentMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                }
-            }
+            currentMs = playback.positionMs
+            selectedIndex = findRangeAt(currentMs)
             refreshUi()
-            if (video.isPlaying) handler.postDelayed(this, 80L)
+            if (jump != null) seekForPlayback(jump)
+            else handler.postDelayed(this, 50L)
         }
     }
 
     fun pauseIfPlaying() {
-        if (video.isPlaying) {
-            currentMs = video.currentPosition.toLong().coerceIn(0L, durationMs)
-            video.pause()
-            handler.removeCallbacks(updater)
-            stillFrame.visibility = View.VISIBLE
-        }
+        if (!playback.playing) return
+        playback.pause()
+        handler.removeCallbacks(updater)
+        video.pause()
+        requestStillFrame(currentMs)
     }
 
     fun nudgeBy(deltaMs: Long) {
@@ -394,44 +397,27 @@ fun showClipEditorDialog(
     }
 
     play.setOnClickListener {
-        if (!videoReady) {
+        if (previewPlayer == null) {
             Toast.makeText(context, R.string.clip_toast_loading, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
         }
-        if (video.isPlaying) {
+        if (playback.playing) {
             pauseIfPlaying()
-            requestStillFrame(currentMs)
         } else {
-            val currentRange = ranges.getOrNull(findRangeAt(currentMs))
-            val start = when {
-                currentRange == null -> ranges.firstOrNull { it.startMs >= currentMs }?.startMs
-                    ?: ranges.first().startMs
-                currentMs >= currentRange.endMs - 100L ->
-                    ranges.getOrNull(ranges.indexOf(currentRange) + 1)?.startMs
-                        ?: ranges.first().startMs
-                else -> currentMs
-            }
-            seekPreview(start)
-            // 拖动时的静态预览图位于 VideoView 上层。开始播放前必须让它失效并隐藏，
-            // 否则底层视频虽然在正常播放，用户看到的仍会是拖动结束时的那一帧。
+            val jump = playback.play(ranges, currentMs)
+            currentMs = playback.positionMs
+            selectedIndex = findRangeAt(currentMs)
             frameGeneration.incrementAndGet()
             pendingFramePositionMs = null
             pendingFrameRequest?.let { handler.removeCallbacks(it) }
             pendingFrameRequest = null
-            video.start()
-            stillFrame.visibility = View.GONE
-            previewStatus.visibility = View.GONE
-            handler.removeCallbacks(updater)
-            handler.post(updater)
+            jump?.let(::seekForPlayback)
         }
         refreshUi()
     }
 
     setCover.setOnClickListener {
-        if (video.isPlaying) {
-            pauseIfPlaying()
-            requestStillFrame(currentMs)
-        }
+        pauseIfPlaying()
         if (!isPositionKept(currentMs)) {
             Toast.makeText(context, R.string.clip_toast_cover_deleted, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
@@ -456,6 +442,7 @@ fun showClipEditorDialog(
     }
 
     split.setOnClickListener {
+        pauseIfPlaying()
         val index = findRangeAt(currentMs)
         val range = ranges.getOrNull(index)
         if (range == null || currentMs - range.startMs < MIN_CLIP_PART_MS ||
@@ -473,6 +460,7 @@ fun showClipEditorDialog(
     }
 
     delete.setOnClickListener {
+        pauseIfPlaying()
         if (selectedIndex !in ranges.indices) {
             Toast.makeText(context, R.string.clip_toast_select_segment, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
@@ -491,6 +479,7 @@ fun showClipEditorDialog(
     }
 
     undo.setOnClickListener {
+        pauseIfPlaying()
         if (history.isEmpty()) return@setOnClickListener
         val previous = history.removeLast()
         ranges = previous.ranges.toMutableList()
@@ -505,6 +494,7 @@ fun showClipEditorDialog(
     }
 
     reset.setOnClickListener {
+        pauseIfPlaying()
         if (ranges.size == 1 && ranges[0] == ClipRange(0L, durationMs) && coverPositionMs == null) {
             return@setOnClickListener
         }
@@ -538,22 +528,47 @@ fun showClipEditorDialog(
             .show()
     }
 
+    fun detachPlayer() {
+        handler.removeCallbacks(updater)
+        playback.reset()
+        previewPlayer = null
+    }
+
+    video.holder.addCallback(object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) = Unit
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+        override fun surfaceDestroyed(holder: SurfaceHolder) = detachPlayer()
+    })
     video.setOnPreparedListener { player ->
-        videoReady = true
+        if (frameClosed.get()) return@setOnPreparedListener
+        previewPlayer = player
+        videoFailed = false
         player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-        video.seekTo(currentMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        player.setOnSeekCompleteListener { ready ->
+            if (ready !== previewPlayer || frameClosed.get()) return@setOnSeekCompleteListener
+            val next = playback.seekCompleted()
+            if (!playback.playing) return@setOnSeekCompleteListener
+            if (next != null) {
+                seekForPlayback(next)
+                return@setOnSeekCompleteListener
+            }
+            video.start()
+            stillFrame.visibility = View.GONE
+            previewStatus.visibility = View.GONE
+            handler.removeCallbacks(updater)
+            handler.postDelayed(updater, 50L)
+        }
         requestStillFrame(currentMs)
         refreshUi()
     }
-    video.setOnCompletionListener {
-        currentMs = ranges.last().endMs
-        selectedIndex = ranges.lastIndex
-        stillFrame.visibility = View.VISIBLE
-        requestStillFrame(currentMs)
-        refreshUi()
+    video.setOnCompletionListener { player ->
+        if (player !== previewPlayer || !playback.playing) return@setOnCompletionListener
+        handler.removeCallbacks(updater)
+        showPlaybackEnd()
     }
     video.setOnErrorListener { _, _, _ ->
         if (frameClosed.get()) return@setOnErrorListener true
+        detachPlayer()
         videoFailed = true
         stillFrame.visibility = View.VISIBLE
         requestStillFrame(currentMs)
@@ -592,7 +607,7 @@ fun showClipEditorDialog(
     dialog.setOnDismissListener {
         frameClosed.set(true)
         frameGeneration.incrementAndGet()
-        handler.removeCallbacks(updater)
+        detachPlayer()
         pendingFrameRequest?.let { handler.removeCallbacks(it) }
         video.stopPlayback()
         stillFrame.setImageDrawable(null)

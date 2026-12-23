@@ -17,7 +17,7 @@ If Android blocks the installation, follow the system prompt to allow your brows
 - Copy the original video stream when no trimming is required, plus a lossless **Repair playback stutter** mode
 - Preview, split, remove, reorder, and concatenate video segments, and pick a cover thumbnail
 - Rename generated video or audio outputs via the edit button on each row
-- Track each output separately and review before-and-after loudness, segment adjustments, processing time, and save location
+- Track each output separately and review before-and-after loudness, the percentage of audio pitch-shifted, processing time, and save location
 - Play or share each finished output immediately, or share all at the end. Cancelling keeps completed outputs so you can retry just the remaining files
 - Bottom navigation bar with **Process** and **Settings** tabs, customizable parallel job count (default 3, range 1–8), custom output folder support, and Chinese / English language switching (default Chinese)
 - Export audio as M4A while preserving the source bitrate where possible to avoid unnecessary file-size growth

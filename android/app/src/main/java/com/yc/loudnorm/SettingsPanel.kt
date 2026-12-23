@@ -39,7 +39,7 @@ class SettingsPanel(private val context: Context) {
         const val MAX_PARALLEL_JOBS = 8
     }
 
-    fun bind(root: View, onChooseFolder: () -> Unit) {
+    fun bind(root: View, onLanguageChanged: () -> Unit, onChooseFolder: () -> Unit) {
         tvSaveLocation = root.findViewById(R.id.tvSaveLocation)
         tvHideVideosTitle = root.findViewById(R.id.tvHideVideosTitle)
         swHideVideos = root.findViewById(R.id.swHideVideos)
@@ -91,6 +91,7 @@ class SettingsPanel(private val context: Context) {
             val target = if (checkedId == R.id.btnLangEn) AppLocale.LANG_EN else AppLocale.LANG_ZH
             if (target != AppLocale.getLanguage(context)) {
                 AppLocale.setLanguage(context, target)
+                onLanguageChanged()
             }
         }
 
