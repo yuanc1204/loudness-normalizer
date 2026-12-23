@@ -13,6 +13,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -36,6 +37,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** 原视频时间轴上的一段保留范围，左闭右开。 */
@@ -509,8 +511,17 @@ fun showClipEditorDialog(
         refreshUi()
     }
 
+    val title = TextView(context).apply {
+        val density = resources.displayMetrics.density
+        val inset = (24 * density).roundToInt()
+        setPaddingRelative(inset, inset, inset, (8 * density).roundToInt())
+        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+        text = context.getString(R.string.clip_title, fileName)
+        setSingleLine(true)
+        ellipsize = TextUtils.TruncateAt.MIDDLE
+    }
     val dialog = MaterialAlertDialogBuilder(context)
-        .setTitle(context.getString(R.string.clip_title, fileName))
+        .setCustomTitle(title)
         .setView(root)
         .setNegativeButton(R.string.dialog_cancel, null)
         .setPositiveButton(R.string.dialog_done, null)
