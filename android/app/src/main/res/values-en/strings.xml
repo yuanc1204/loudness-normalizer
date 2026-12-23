@@ -27,10 +27,19 @@
     <string name="desc_rename_output">Rename output</string>
     <string name="desc_remove_file">Remove file</string>
     <string name="meta_audio">Audio · Export as M4A</string>
+    <string name="meta_audio_short">M4A</string>
     <string name="meta_video_full">Video · Full length</string>
+    <string name="meta_video_full_short">Full length</string>
     <string name="meta_video_cover">Video · Cover set</string>
+    <string name="meta_cover_tag">Cover set</string>
     <string name="meta_video_trimmed">Trimmed: %1$d clip(s) · %2$s</string>
     <string name="meta_video_trimmed_cover">Trimmed: %1$d clip(s) · %2$s · Cover set</string>
+    <string name="meta_last_failed">Last failed</string>
+    <string name="clear_confirm_title">Clear selected files?</string>
+    <string name="clear_confirm_msg">Remove all %1$d selected file(s) from the list? Original files will not be deleted.</string>
+    <string name="clear_confirm_msg_edits">Remove all %1$d selected file(s)? Any trim or cover settings will also be cleared.</string>
+    <string name="snackbar_removed">Removed %1$s</string>
+    <string name="action_undo">Undo</string>
     <string name="desc_audio_item">Audio %1$s</string>
     <string name="desc_trim_item">Trim %1$s</string>
     <string name="fallback_media_name">Media file %1$d</string>
@@ -179,11 +188,18 @@
     <string name="clip_generating_preview">Generating preview…</string>
     <string name="clip_frame_unavailable">Cannot decode frame here. Try tapping Play.</string>
     <string name="clip_set_cover">Use frame as cover</string>
+    <string name="clip_clear_cover">Clear cover</string>
     <string name="clip_cover_selected">Cover selected: %1$s (uses nearby keyframe)</string>
+    <string name="clip_cover_in_deleted">Cover (%1$s) is in a removed section and will be cleared on save</string>
+    <string name="clip_cover_secondary_concat">Note: Only the first merged video\'s cover is used</string>
     <string name="clip_cover_none">No custom cover</string>
+    <string name="clip_nudge_back_1s">-1s</string>
+    <string name="clip_nudge_back_small">-0.2s</string>
+    <string name="clip_nudge_fwd_small">+0.2s</string>
+    <string name="clip_nudge_fwd_1s">+1s</string>
     <string name="clip_timeline_desc">Trim timeline, drag to seek</string>
-    <string name="clip_guide">Drag the timeline to seek. Tap “Split” at both ends of an unwanted part, then select the blue clip and delete it.</string>
-    <string name="clip_legend">Green = Kept  ·  Blue = Selected  ·  Red = Removed</string>
+    <string name="clip_guide">Drag the timeline or use nudge buttons to seek. Tap “Split” at both ends of an unwanted part, then delete the blue clip.</string>
+    <string name="clip_legend">Green = Kept · Blue = Selected · Red = Removed · Diamond = Cover</string>
     <string name="clip_summary_kept">%1$d clip(s) kept · %2$s</string>
     <string name="clip_summary_current">  Selected: %1$s–%2$s</string>
     <string name="clip_summary_deleted">  Current position removed</string>
@@ -194,14 +210,20 @@
     <string name="clip_delete">Delete clip</string>
     <string name="clip_undo">Undo</string>
     <string name="clip_reset">Reset all</string>
+    <string name="clip_toast_reading_info">Reading video duration…</string>
     <string name="clip_toast_loading">Video is still loading, please wait</string>
     <string name="clip_toast_cover_deleted">Cannot set a removed position as cover</string>
     <string name="clip_toast_cover_ok">Position selected; output will use a nearby keyframe</string>
+    <string name="clip_toast_cover_cleared">Custom cover cleared</string>
     <string name="clip_toast_split_inside">Place the playhead inside a kept clip</string>
     <string name="clip_toast_select_segment">Select a clip to delete first</string>
     <string name="clip_toast_keep_one">Keep at least one clip; remove the whole video from the main list</string>
     <string name="clip_toast_keep_one_short">Keep at least one video clip</string>
     <string name="clip_toast_frame_fallback">Playback unavailable, switched to frame preview</string>
+    <string name="clip_discard_title">Discard trim changes?</string>
+    <string name="clip_discard_msg">Your trim or cover edits have not been saved. Discard them?</string>
+    <string name="clip_keep_editing">Keep editing</string>
+    <string name="clip_discard_confirm">Discard</string>
 
     <!-- Background processing & notifications -->
     <string name="phase_prepare">Preparing</string>

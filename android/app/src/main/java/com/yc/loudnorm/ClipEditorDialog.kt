@@ -1,31 +1,34 @@
 package com.yc.loudnorm
 
-import android.app.AlertDialog
 import android.content.Context
+import android.content.DialogInterface
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
+import android.util.AttributeSet
+import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
 import com.antonkarpenko.ffmpegkit.FFmpegKit
 import com.antonkarpenko.ffmpegkit.FFmpegKitConfig
 import com.antonkarpenko.ffmpegkit.ReturnCode
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 import java.util.ArrayDeque
 import java.util.Locale
@@ -70,7 +73,12 @@ fun isFullClip(ranges: List<ClipRange>, durationMs: Long): Boolean {
         normalized[0].endMs == durationMs
 }
 
-/** 显示可播放、可分割和删除片段的裁剪对话框。 */
+private data class EditorSnapshot(
+    val ranges: List<ClipRange>,
+    val coverPositionMs: Long?,
+)
+
+/** 显示可播放、可分割、微调定位、选封面和删除片段的裁剪对话框。 */
 fun showClipEditorDialog(
     context: Context,
     uri: Uri,
@@ -78,142 +86,38 @@ fun showClipEditorDialog(
     durationMs: Long,
     initialRanges: List<ClipRange>,
     initialCoverPositionMs: Long?,
+    isSecondaryConcatItem: Boolean = false,
     onApply: (List<ClipRange>, Long?) -> Unit,
 ) {
-    val dp = context.resources.displayMetrics.density
-    fun Int.dp() = (this * dp).toInt()
-    fun rowButton(label: String) = Button(context).apply {
-        text = label
-        textSize = 13f
-        isAllCaps = false
-        minWidth = 0
-        minimumWidth = 0
-    }
-
-    var ranges = normalizeClipRanges(initialRanges, durationMs).toMutableList()
-    if (ranges.isEmpty()) ranges.add(ClipRange(0L, durationMs))
-    val history = ArrayDeque<List<ClipRange>>()
+    val initialNormalized = normalizeClipRanges(initialRanges, durationMs)
+        .ifEmpty { listOf(ClipRange(0L, durationMs)) }
+    var ranges = initialNormalized.toMutableList()
+    val history = ArrayDeque<EditorSnapshot>()
     var selectedIndex = 0
     var currentMs = ranges.first().startMs
     var coverPositionMs = initialCoverPositionMs
     var videoReady = false
     var videoFailed = false
 
-    val video = VideoView(context).apply {
-        contentDescription = context.getString(R.string.clip_preview_desc)
-        layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            Gravity.CENTER,
-        )
-    }
-    val stillFrame = ImageView(context).apply {
-        setBackgroundColor(Color.BLACK)
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        contentDescription = context.getString(R.string.clip_frame_desc)
-        layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            Gravity.CENTER,
-        )
-    }
-    val previewStatus = TextView(context).apply {
-        text = context.getString(R.string.clip_loading_preview)
-        textSize = 12f
-        setTextColor(Color.WHITE)
-        setBackgroundColor(0x99000000.toInt())
-        gravity = Gravity.CENTER
-        setPadding(12.dp(), 7.dp(), 12.dp(), 7.dp())
-        layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER,
-        )
-    }
-    val previewBox = FrameLayout(context).apply {
-        setBackgroundColor(Color.BLACK)
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            220.dp(),
-        )
-        addView(video)
-        addView(stillFrame)
-        addView(previewStatus)
-    }
-    val timeText = TextView(context).apply {
-        textSize = 13f
-        gravity = Gravity.CENTER
-        setPadding(0, 6.dp(), 0, 4.dp())
-    }
-    val setCover = rowButton(context.getString(R.string.clip_set_cover))
-    val coverStatus = TextView(context).apply {
-        textSize = 11f
-        gravity = Gravity.CENTER
-        setPadding(0, 0, 0, 3.dp())
-    }
-    val timeline = SegmentTimelineView(context).apply {
-        contentDescription = context.getString(R.string.clip_timeline_desc)
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            58.dp(),
-        )
-    }
-    val summary = TextView(context).apply {
-        textSize = 12f
-        setPadding(0, 5.dp(), 0, 2.dp())
-    }
-    val play = rowButton(context.getString(R.string.clip_play))
-    val split = rowButton(context.getString(R.string.clip_split))
-    val delete = rowButton(context.getString(R.string.clip_delete))
-    val undo = rowButton(context.getString(R.string.clip_undo))
-    val reset = rowButton(context.getString(R.string.clip_reset))
-
-    val primaryControls = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER
-        addView(play, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(split, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(delete, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f))
-    }
-    val secondaryControls = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER
-        addView(undo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(reset, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    }
-    val root = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(12.dp(), 0, 12.dp(), 0)
-        addView(previewBox)
-        addView(timeText)
-        addView(
-            setCover,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        )
-        addView(coverStatus)
-        addView(
-            TextView(context).apply {
-                text = context.getString(R.string.clip_guide)
-                textSize = 12f
-                setPadding(0, 2.dp(), 0, 5.dp())
-            }
-        )
-        addView(timeline)
-        addView(
-            TextView(context).apply {
-                text = context.getString(R.string.clip_legend)
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setPadding(0, 4.dp(), 0, 0)
-            }
-        )
-        addView(summary)
-        addView(primaryControls)
-        addView(secondaryControls)
-    }
+    val root = LayoutInflater.from(context).inflate(R.layout.dialog_clip_editor, null)
+    val video: VideoView = root.findViewById(R.id.clipVideo)
+    val stillFrame: ImageView = root.findViewById(R.id.clipStillFrame)
+    val previewStatus: TextView = root.findViewById(R.id.clipPreviewStatus)
+    val timeText: TextView = root.findViewById(R.id.clipTimeText)
+    val btnBack1s: MaterialButton = root.findViewById(R.id.btnNudgeBack1s)
+    val btnBackSmall: MaterialButton = root.findViewById(R.id.btnNudgeBackSmall)
+    val btnFwdSmall: MaterialButton = root.findViewById(R.id.btnNudgeFwdSmall)
+    val btnFwd1s: MaterialButton = root.findViewById(R.id.btnNudgeFwd1s)
+    val timeline: SegmentTimelineView = root.findViewById(R.id.clipTimeline)
+    val summary: TextView = root.findViewById(R.id.clipSummary)
+    val play: MaterialButton = root.findViewById(R.id.btnClipPlay)
+    val split: MaterialButton = root.findViewById(R.id.btnClipSplit)
+    val delete: MaterialButton = root.findViewById(R.id.btnClipDelete)
+    val undo: MaterialButton = root.findViewById(R.id.btnClipUndo)
+    val reset: MaterialButton = root.findViewById(R.id.btnClipReset)
+    val setCover: MaterialButton = root.findViewById(R.id.btnClipSetCover)
+    val clearCover: MaterialButton = root.findViewById(R.id.btnClipClearCover)
+    val coverStatus: TextView = root.findViewById(R.id.clipCoverStatus)
 
     val handler = Handler(Looper.getMainLooper())
     val frameExecutor = Executors.newSingleThreadExecutor()
@@ -370,7 +274,7 @@ fun showClipEditorDialog(
 
     fun pushHistory() {
         if (history.size >= 30) history.removeFirst()
-        history.addLast(ranges.toList())
+        history.addLast(EditorSnapshot(ranges.toList(), coverPositionMs))
     }
 
     fun seekPreview(positionMs: Long) {
@@ -380,8 +284,12 @@ fun showClipEditorDialog(
         if (!video.isPlaying) requestStillFrame(currentMs)
     }
 
+    fun hasUnsavedChanges(): Boolean =
+        normalizeClipRanges(ranges, durationMs) != initialNormalized ||
+            coverPositionMs != initialCoverPositionMs
+
     fun refreshUi() {
-        timeline.setState(durationMs, ranges, selectedIndex, currentMs)
+        timeline.setState(durationMs, ranges, selectedIndex, currentMs, coverPositionMs)
         val keptMs = ranges.sumOf { it.durationMs }
         val selected = ranges.getOrNull(selectedIndex)
         timeText.text = "${formatClipTime(currentMs)} / ${formatClipTime(durationMs)}"
@@ -393,17 +301,37 @@ fun showClipEditorDialog(
                 append(context.getString(R.string.clip_summary_deleted))
             }
         }
+        btnBack1s.isEnabled = currentMs > 0L
+        btnBackSmall.isEnabled = currentMs > 0L
+        btnFwdSmall.isEnabled = currentMs < durationMs
+        btnFwd1s.isEnabled = currentMs < durationMs
+
         val canSplit = selected != null &&
             currentMs - selected.startMs >= MIN_CLIP_PART_MS &&
             selected.endMs - currentMs >= MIN_CLIP_PART_MS
         split.isEnabled = canSplit
         delete.isEnabled = selected != null && ranges.size > 1
         undo.isEnabled = history.isNotEmpty()
-        reset.isEnabled = ranges.size != 1 || ranges[0] != ClipRange(0L, durationMs)
+        reset.isEnabled = ranges.size != 1 || ranges[0] != ClipRange(0L, durationMs) || coverPositionMs != null
         play.isEnabled = !videoFailed
         setCover.isEnabled = selected != null
-        coverStatus.text = coverPositionMs?.let { context.getString(R.string.clip_cover_selected, formatClipTime(it)) }
-            ?: context.getString(R.string.clip_cover_none)
+        clearCover.visibility = if (coverPositionMs != null) View.VISIBLE else View.GONE
+
+        val activeCover = coverPositionMs
+        val coverInDeleted = activeCover != null && !isPositionKept(activeCover)
+        coverStatus.setTextColor(
+            MaterialColors.getColor(
+                coverStatus,
+                if (coverInDeleted) androidx.appcompat.R.attr.colorError
+                else com.google.android.material.R.attr.colorOnSurfaceVariant,
+            )
+        )
+        coverStatus.text = when {
+            activeCover == null -> context.getString(R.string.clip_cover_none)
+            coverInDeleted -> context.getString(R.string.clip_cover_in_deleted, formatClipTime(activeCover))
+            isSecondaryConcatItem -> "${context.getString(R.string.clip_cover_selected, formatClipTime(activeCover))}\n${context.getString(R.string.clip_cover_secondary_concat)}"
+            else -> context.getString(R.string.clip_cover_selected, formatClipTime(activeCover))
+        }
         play.text = when {
             videoFailed -> context.getString(R.string.clip_unplayable)
             video.isPlaying -> context.getString(R.string.clip_pause)
@@ -439,12 +367,28 @@ fun showClipEditorDialog(
         }
     }
 
-    timeline.onPositionChanged = { position ->
+    fun pauseIfPlaying() {
         if (video.isPlaying) {
+            currentMs = video.currentPosition.toLong().coerceIn(0L, durationMs)
             video.pause()
             handler.removeCallbacks(updater)
             stillFrame.visibility = View.VISIBLE
         }
+    }
+
+    fun nudgeBy(deltaMs: Long) {
+        pauseIfPlaying()
+        seekPreview((currentMs + deltaMs).coerceIn(0L, durationMs))
+        refreshUi()
+    }
+
+    btnBack1s.setOnClickListener { nudgeBy(-1000L) }
+    btnBackSmall.setOnClickListener { nudgeBy(-200L) }
+    btnFwdSmall.setOnClickListener { nudgeBy(200L) }
+    btnFwd1s.setOnClickListener { nudgeBy(1000L) }
+
+    timeline.onPositionChanged = { position ->
+        pauseIfPlaying()
         seekPreview(position)
         refreshUi()
     }
@@ -455,10 +399,7 @@ fun showClipEditorDialog(
             return@setOnClickListener
         }
         if (video.isPlaying) {
-            currentMs = video.currentPosition.toLong().coerceIn(0L, durationMs)
-            video.pause()
-            handler.removeCallbacks(updater)
-            stillFrame.visibility = View.VISIBLE
+            pauseIfPlaying()
             requestStillFrame(currentMs)
         } else {
             val currentRange = ranges.getOrNull(findRangeAt(currentMs))
@@ -488,21 +429,30 @@ fun showClipEditorDialog(
 
     setCover.setOnClickListener {
         if (video.isPlaying) {
-            currentMs = video.currentPosition.toLong().coerceIn(0L, durationMs)
-            video.pause()
-            handler.removeCallbacks(updater)
-            stillFrame.visibility = View.VISIBLE
+            pauseIfPlaying()
             requestStillFrame(currentMs)
         }
         if (!isPositionKept(currentMs)) {
             Toast.makeText(context, R.string.clip_toast_cover_deleted, Toast.LENGTH_SHORT).show()
             return@setOnClickListener
         }
-        coverPositionMs = currentMs.coerceAtMost(
+        val nextCover = currentMs.coerceAtMost(
             (durationMs - VIDEO_COVER_LEAD_MS).coerceAtLeast(0L)
         )
+        if (nextCover != coverPositionMs) {
+            pushHistory()
+            coverPositionMs = nextCover
+        }
         refreshUi()
         Toast.makeText(context, R.string.clip_toast_cover_ok, Toast.LENGTH_SHORT).show()
+    }
+
+    clearCover.setOnClickListener {
+        if (coverPositionMs == null) return@setOnClickListener
+        pushHistory()
+        coverPositionMs = null
+        refreshUi()
+        Toast.makeText(context, R.string.clip_toast_cover_cleared, Toast.LENGTH_SHORT).show()
     }
 
     split.setOnClickListener {
@@ -542,7 +492,9 @@ fun showClipEditorDialog(
 
     undo.setOnClickListener {
         if (history.isEmpty()) return@setOnClickListener
-        ranges = history.removeLast().toMutableList()
+        val previous = history.removeLast()
+        ranges = previous.ranges.toMutableList()
+        coverPositionMs = previous.coverPositionMs
         selectedIndex = findRangeAt(currentMs)
         if (selectedIndex < 0) {
             selectedIndex = ranges.indexOfFirst { it.startMs > currentMs }
@@ -553,20 +505,38 @@ fun showClipEditorDialog(
     }
 
     reset.setOnClickListener {
-        if (ranges.size == 1 && ranges[0] == ClipRange(0L, durationMs)) return@setOnClickListener
+        if (ranges.size == 1 && ranges[0] == ClipRange(0L, durationMs) && coverPositionMs == null) {
+            return@setOnClickListener
+        }
         pushHistory()
         ranges = mutableListOf(ClipRange(0L, durationMs))
+        coverPositionMs = null
         selectedIndex = 0
         seekPreview(0L)
         refreshUi()
     }
 
-    val dialog = AlertDialog.Builder(context)
+    val dialog = MaterialAlertDialogBuilder(context)
         .setTitle(context.getString(R.string.clip_title, fileName))
         .setView(root)
         .setNegativeButton(R.string.dialog_cancel, null)
         .setPositiveButton(R.string.dialog_done, null)
         .create()
+    dialog.setCancelable(false)
+    dialog.setCanceledOnTouchOutside(false)
+
+    fun requestCancel() {
+        if (!hasUnsavedChanges()) {
+            dialog.dismiss()
+            return
+        }
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.clip_discard_title)
+            .setMessage(R.string.clip_discard_msg)
+            .setNegativeButton(R.string.clip_keep_editing, null)
+            .setPositiveButton(R.string.clip_discard_confirm) { _, _ -> dialog.dismiss() }
+            .show()
+    }
 
     video.setOnPreparedListener { player ->
         videoReady = true
@@ -591,8 +561,19 @@ fun showClipEditorDialog(
         refreshUi()
         true
     }
+    dialog.setOnKeyListener { _, keyCode, event ->
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            requestCancel()
+            true
+        } else {
+            false
+        }
+    }
     dialog.setOnShowListener {
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener {
+            requestCancel()
+        }
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             val normalized = normalizeClipRanges(ranges, durationMs)
             if (normalized.isEmpty()) {
                 Toast.makeText(context, R.string.clip_toast_keep_one_short, Toast.LENGTH_SHORT).show()
@@ -639,35 +620,42 @@ private fun formatClipTime(ms: Long): String {
     else "%02d:%02d.%d".format(minutes, seconds, tenth)
 }
 
-/** 可直接拖动的片段时间轴；空隙即已删除范围。 */
-private class SegmentTimelineView(context: Context) : View(context) {
+/** 可直接拖动的片段时间轴；空隙即已删除范围，底部白色菱形标出已选封面位置。 */
+class SegmentTimelineView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : View(context, attrs) {
     var onPositionChanged: ((Long) -> Unit)? = null
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val coverPath = Path()
     private val density = resources.displayMetrics.density
     private var durationMs = 1L
     private var ranges: List<ClipRange> = emptyList()
     private var selectedIndex = -1
     private var positionMs = 0L
+    private var coverPositionMs: Long? = null
 
     fun setState(
         durationMs: Long,
         ranges: List<ClipRange>,
         selectedIndex: Int,
         positionMs: Long,
+        coverPositionMs: Long? = null,
     ) {
         this.durationMs = durationMs.coerceAtLeast(1L)
         this.ranges = ranges.toList()
         this.selectedIndex = selectedIndex
         this.positionMs = positionMs.coerceIn(0L, this.durationMs)
+        this.coverPositionMs = coverPositionMs?.coerceIn(0L, this.durationMs)
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val top = 7f * density
-        val bottom = height - 7f * density
-        val radius = 4f * density
+        val top = 8f * density
+        val bottom = height - 10f * density
+        val radius = 5f * density
 
         paint.style = Paint.Style.FILL
         paint.color = 0xFF6D2E2E.toInt()
@@ -679,6 +667,14 @@ private class SegmentTimelineView(context: Context) : View(context) {
             paint.color = if (index == selectedIndex) 0xFF1976D2.toInt() else 0xFF43A047.toInt()
             canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint)
 
+            if (index > 0 && ranges[index - 1].endMs == range.startMs) {
+                paint.style = Paint.Style.STROKE
+                paint.color = 0xCC000000.toInt()
+                paint.strokeWidth = 1.5f * density
+                canvas.drawLine(left, top, left, bottom, paint)
+                paint.style = Paint.Style.FILL
+            }
+
             if (right - left >= 28f * density) {
                 paint.color = Color.WHITE
                 paint.textAlign = Paint.Align.CENTER
@@ -688,7 +684,32 @@ private class SegmentTimelineView(context: Context) : View(context) {
             }
         }
 
+        coverPositionMs?.let { coverMs ->
+            val cx = width * coverMs.toFloat() / durationMs
+            paint.style = Paint.Style.STROKE
+            paint.color = 0xCCFFFFFF.toInt()
+            paint.strokeWidth = 1.5f * density
+            canvas.drawLine(cx, top, cx, bottom, paint)
+
+            val pinR = 4.5f * density
+            val cy = height - pinR - 0.5f * density
+            coverPath.reset()
+            coverPath.moveTo(cx, cy - pinR)
+            coverPath.lineTo(cx + pinR, cy)
+            coverPath.lineTo(cx, cy + pinR)
+            coverPath.lineTo(cx - pinR, cy)
+            coverPath.close()
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawPath(coverPath, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = 0x99000000.toInt()
+            paint.strokeWidth = 1f * density
+            canvas.drawPath(coverPath, paint)
+        }
+
         val x = width * positionMs.toFloat() / durationMs
+        paint.style = Paint.Style.STROKE
         paint.color = 0xFFFFC107.toInt()
         paint.strokeWidth = 3f * density
         canvas.drawLine(x, 0f, x, height.toFloat(), paint)

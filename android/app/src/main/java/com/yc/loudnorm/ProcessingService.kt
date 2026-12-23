@@ -34,6 +34,7 @@ class ProcessingService : Service() {
         val notificationText: String,
         val cancelled: Boolean = false,
         val outputs: List<ProcessedOutput> = emptyList(),
+        val failedUriTexts: List<String> = emptyList(),
     )
 
     data class ProcessingState(
@@ -237,7 +238,7 @@ class ProcessingService : Service() {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
                 val result = try {
                     processor!!.process(request).let {
-                        TaskResult(it.success, it.notificationText, it.cancelled, it.outputs)
+                        TaskResult(it.success, it.notificationText, it.cancelled, it.outputs, it.failedUriTexts)
                     }
                 } catch (e: Exception) {
                     TaskResult(false, "处理异常：${e.message ?: "未知错误"}")

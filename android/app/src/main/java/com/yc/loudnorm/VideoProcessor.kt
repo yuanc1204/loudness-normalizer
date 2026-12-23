@@ -156,6 +156,7 @@ data class BatchResult(
     val notificationText: String,
     val cancelled: Boolean = false,
     val outputs: List<ProcessedOutput> = emptyList(),
+    val failedUriTexts: List<String> = emptyList(),
 )
 
 enum class ProcessingPhase(val labelRes: Int) {
@@ -213,7 +214,12 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         val progress: (Double) -> Unit,
     )
 
-    private class Job(val title: String, val weightMs: Long, val run: suspend (JobUi) -> Boolean)
+    private class Job(
+        val title: String,
+        val weightMs: Long,
+        val inputUris: List<String>,
+        val run: suspend (JobUi) -> Boolean,
+    )
 
     fun cancel() {
         if (!cancelRequested.compareAndSet(false, true)) return
@@ -235,7 +241,11 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         val jobs = ArrayList<Job>()
         if (doConcat) {
             val weight = concatFiles.sumOf { effectiveDurationMs(it).coerceAtLeast(1L) }
-            jobs.add(Job(appContext.getString(R.string.proc_concat_job, concatFiles.size), weight) { ui ->
+            jobs.add(Job(
+                appContext.getString(R.string.proc_concat_job, concatFiles.size),
+                weight,
+                concatFiles.map { it.uriText },
+            ) { ui ->
                 concatOne(
                     concatFiles, request.repair, request.target, request.strength,
                     request.fastMode, ui,
@@ -244,7 +254,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         }
         for (file in singleFiles) {
             val weight = effectiveDurationMs(file).coerceAtLeast(1L)
-            jobs.add(Job(file.name, weight) { ui ->
+            jobs.add(Job(file.name, weight, listOf(file.uriText)) { ui ->
                 if (file.isAudio) processAudioOne(file, request.target, request.strength, request.fastMode, ui)
                 else if (request.repair) repairOne(file, request.fastMode, ui)
                 else processOne(file, request.target, request.strength, request.fastMode, ui)
@@ -361,7 +371,15 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     }
                 )
             }
-            BatchResult(ok > 0, appContext.getString(R.string.proc_batch_summary, ok, jobs.size - ok), outputs = producedOutputs.toList())
+            val failedUriTexts = jobs.zip(results)
+                .filterNot { it.second }
+                .flatMap { it.first.inputUris }
+            BatchResult(
+                success = ok > 0 && failedUriTexts.isEmpty(),
+                notificationText = appContext.getString(R.string.proc_batch_summary, ok, jobs.size - ok),
+                outputs = producedOutputs.toList(),
+                failedUriTexts = failedUriTexts,
+            )
         }
     }
 

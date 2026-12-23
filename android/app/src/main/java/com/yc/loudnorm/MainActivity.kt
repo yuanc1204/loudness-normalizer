@@ -38,6 +38,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.NestedScrollView
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -50,7 +51,9 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -116,23 +119,18 @@ class MainActivity : AppCompatActivity() {
     private var renderedJobs: List<JobProgress> = emptyList()
 
     private val settingsPanel by lazy { SettingsPanel(this) }
+    private val viewModel by lazy { ViewModelProvider(this)[MainViewModel::class.java] }
+    private val picked: MutableList<PickedFile> get() = viewModel.picked
 
-    // inConcat：该视频是否被选入拼接组（勾选的视频合并成一个，按列表顺序）
-    private class PickedFile(val uri: Uri, var name: String, val isAudio: Boolean) {
-        var inConcat = false
-        var thumbnail: Bitmap? = null
-        var thumbnailRequested = false
-        var durationMs = 0L
-        var clipRanges: List<ClipRange>? = null
-        var coverPositionMs: Long? = null
-        var editRevision = 0
-    }
-
-    private val picked = mutableListOf<PickedFile>()
     private var busy = false
+    private var preparingStart = false
+    private var pendingStartAfterNotification = false
     private val settings by lazy { getSharedPreferences("user_settings", MODE_PRIVATE) }
     private var clipEditorLoading = false
     private val cancelRequested = AtomicBoolean(false)
+    private val inFlightThumbnails = mutableSetOf<PickedFile>()
+    private val inFlightMetadata = mutableSetOf<PickedFile>()
+    private var pendingUndoFile: PickedFile? = null
     // 绕开部分系统串行生成视频封面的实现；最多并行三个轻量 FFmpeg 抽帧任务。
     private val thumbnailExecutor = Executors.newFixedThreadPool(
         Runtime.getRuntime().availableProcessors().coerceIn(1, 3)
@@ -168,7 +166,12 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val requestNotificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (pendingStartAfterNotification) {
+                pendingStartAfterNotification = false
+                launchProcessingAsync()
+            }
+        }
 
     private val requestAllFilesAccess =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -335,10 +338,8 @@ class MainActivity : AppCompatActivity() {
         btnPick.setOnClickListener(launchPicker)
         btnAddMore.setOnClickListener(launchPicker)
         btnClearFiles.setOnClickListener {
-            if (busy) return@setOnClickListener
-            picked.forEach { it.thumbnail?.recycle() }
-            picked.clear()
-            refreshFileList()
+            if (busy || preparingStart || picked.isEmpty()) return@setOnClickListener
+            confirmClearFiles()
         }
 
         setHelp(R.id.helpTarget, getString(R.string.help_target_title), getString(R.string.help_target_msg))
@@ -352,23 +353,35 @@ class MainActivity : AppCompatActivity() {
                 cancelRequested.set(true)
                 tvStage.text = getString(R.string.stage_cancelling)
                 updateStartText()
-            } else {
+            } else if (!preparingStart) {
                 startProcessingWithStorageCheck()
             }
         }
 
         val initialTab = savedInstanceState?.getInt("selected_tab", R.id.nav_process) ?: R.id.nav_process
+        savedInstanceState?.getInt("mode_id", R.id.btnModeLoudnorm)?.let { modeId ->
+            if (modeId == R.id.btnModeRepair || modeId == R.id.btnModeLoudnorm) {
+                modeToggle.check(modeId)
+            }
+        }
+        if (savedInstanceState != null) {
+            swGentlePitch.isChecked = savedInstanceState.getBoolean("gentle_pitch", false) && !isRepairMode()
+        }
         bottomNav.selectedItemId = initialTab
         showTab(initialTab)
 
         observeProcessingState()
-        handleShareIntent(intent)
+        if (savedInstanceState == null) {
+            handleShareIntent(intent)
+        }
         refreshFileList()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("selected_tab", bottomNav.selectedItemId)
+        outState.putInt("mode_id", modeToggle.checkedButtonId)
+        outState.putBoolean("gentle_pitch", swGentlePitch.isChecked)
     }
 
     override fun onResume() {
@@ -382,8 +395,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingUndoFile?.let { file ->
+            if (picked.indexOf(file) < 0) file.thumbnail?.recycle()
+        }
+        pendingUndoFile = null
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun confirmClearFiles() {
+        val hasEdits = picked.any { it.clipRanges != null || it.coverPositionMs != null }
+        val message = if (hasEdits) {
+            getString(R.string.clear_confirm_msg_edits, picked.size)
+        } else {
+            getString(R.string.clear_confirm_msg, picked.size)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.clear_confirm_title)
+            .setMessage(message)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(R.string.btn_clear_files) { _, _ ->
+                pendingUndoFile?.let { file ->
+                    if (picked.indexOf(file) < 0) file.thumbnail?.recycle()
+                }
+                pendingUndoFile = null
+                picked.forEach { it.thumbnail?.recycle() }
+                picked.clear()
+                refreshFileList()
+            }
+            .show()
     }
 
     private fun showTab(itemId: Int) {
@@ -437,6 +477,7 @@ class MainActivity : AppCompatActivity() {
                 if (state.runId == 0L) return@collect
                 cancelRequested.set(state.cancelRequested)
                 if (state.running) {
+                    preparingStart = false
                     if (!busy) setUiBusy(true)
                     pbFile.progress = state.progress
                     renderProgress(state)
@@ -448,10 +489,28 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val result = state.result ?: return@collect
+                preparingStart = false
                 if (tvLog.text.toString() != state.log) tvLog.text = state.log
                 if (!result.cancelled) {
-                    picked.forEach { it.thumbnail?.recycle() }
-                    picked.clear()
+                    val allSucceeded = result.success && result.failedUriTexts.isEmpty()
+                    if (allSucceeded) {
+                        picked.forEach { it.thumbnail?.recycle() }
+                        picked.clear()
+                    } else if (result.failedUriTexts.isNotEmpty()) {
+                        val failedSet = result.failedUriTexts.toSet()
+                        val iterator = picked.iterator()
+                        while (iterator.hasNext()) {
+                            val file = iterator.next()
+                            if (file.uri.toString() in failedSet) {
+                                file.failedHint = getString(R.string.meta_last_failed)
+                            } else {
+                                file.thumbnail?.recycle()
+                                iterator.remove()
+                            }
+                        }
+                    } else {
+                        picked.forEach { it.failedHint = getString(R.string.meta_last_failed) }
+                    }
                 }
                 setUiBusy(false)
                 renderProgress(state)
@@ -467,14 +526,15 @@ class MainActivity : AppCompatActivity() {
         progressCard.visibility = View.VISIBLE
         logSection.visibility = View.VISIBLE
         val result = state.result
-        val percent = if (result?.success == true) 100 else state.progress.coerceAtMost(99)
+        val allSucceeded = result?.success == true && result.failedUriTexts.isEmpty()
+        val percent = if (allSucceeded) 100 else state.progress.coerceAtMost(99)
         pbFile.progress = percent
         tvProgressPercent.text = "$percent%"
         val single = state.jobs.singleOrNull()
         val index = single?.steps?.indexOf(single.phase) ?: -1
         tvStage.text = when {
             result?.cancelled == true -> getString(R.string.stage_cancelled)
-            result?.success == true -> getString(R.string.stage_done)
+            allSucceeded -> getString(R.string.stage_done)
             result != null -> getString(R.string.stage_partial_fail)
             state.cancelRequested -> getString(R.string.stage_cancelling)
             state.jobs.isEmpty() -> getString(R.string.stage_preparing)
@@ -699,8 +759,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (uris.isEmpty()) return
         bottomNav.selectedItemId = R.id.nav_process
-        if (busy) {
-            log(getString(R.string.log_busy_share))
+        if (busy || preparingStart) {
+            val msg = getString(R.string.log_busy_share)
+            log(msg)
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             return
         }
         for (u in uris) {
@@ -720,7 +782,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setHelp(viewId: Int, title: String, message: String) {
         findViewById<View>(viewId).setOnClickListener {
-            AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder(this)
                 .setTitle(title)
                 .setMessage(message)
                 .setPositiveButton(R.string.dialog_got_it, null)
@@ -746,6 +808,12 @@ class MainActivity : AppCompatActivity() {
         btnStart.setTextColor(
             MaterialColors.getColor(btnStart, com.google.android.material.R.attr.colorOnPrimary)
         )
+        if (preparingStart) {
+            btnStart.isEnabled = false
+            btnStart.text = getString(R.string.stage_preparing_ellipsis)
+            return
+        }
+        btnStart.isEnabled = picked.isNotEmpty()
         val repair = isRepairMode()
         btnStart.text = getString(
             when {
@@ -801,15 +869,24 @@ class MainActivity : AppCompatActivity() {
             val pf = picked[position]
             h.name.text = pf.name
             h.meta.text = fileMetaText(pf)
+            h.meta.setTextColor(
+                MaterialColors.getColor(
+                    h.meta,
+                    if (pf.failedHint != null) androidx.appcompat.R.attr.colorError
+                    else com.google.android.material.R.attr.colorOnSurfaceVariant,
+                )
+            )
+            if (!pf.metaLoaded) requestMetadata(pf)
 
+            val locked = busy || preparingStart
             val renameAction = View.OnClickListener {
                 val current = picked.getOrNull(h.bindingAdapterPosition) ?: return@OnClickListener
-                if (!busy) showRenameDialog(current)
+                if (!locked) showRenameDialog(current)
             }
-            h.name.isEnabled = !busy
+            h.name.isEnabled = !locked
             h.name.setOnClickListener(renameAction)
-            h.btnRename.isEnabled = !busy
-            h.btnRename.alpha = if (busy) 0.4f else 1f
+            h.btnRename.isEnabled = !locked
+            h.btnRename.alpha = if (locked) 0.4f else 1f
             h.btnRename.setOnClickListener(renameAction)
 
             val iconTint = MaterialColors.getColor(
@@ -823,7 +900,7 @@ class MainActivity : AppCompatActivity() {
                 h.preview.setImageResource(R.drawable.ic_audio_file)
                 h.preview.imageTintList = ColorStateList.valueOf(iconTint)
                 h.trimBadge.visibility = View.GONE
-            } else if (thumbnail != null) {
+            } else if (thumbnail != null && !thumbnail.isRecycled) {
                 h.preview.setPadding(0, 0, 0, 0)
                 h.preview.imageTintList = null
                 h.preview.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -839,17 +916,17 @@ class MainActivity : AppCompatActivity() {
                 requestThumbnail(pf)
             }
 
-            h.cardPreview.isEnabled = !busy && !pf.isAudio
-            h.cardPreview.alpha = if (busy) 0.5f else 1f
+            h.cardPreview.isEnabled = !locked && !pf.isAudio
+            h.cardPreview.alpha = if (locked) 0.5f else 1f
             h.cardPreview.contentDescription = if (pf.isAudio) getString(R.string.desc_audio_item, pf.name) else getString(R.string.desc_trim_item, pf.name)
             h.cardPreview.setOnClickListener {
                 val current = picked.getOrNull(h.bindingAdapterPosition) ?: return@setOnClickListener
-                if (!busy && !current.isAudio) showClipEditor(current)
+                if (!locked && !current.isAudio) showClipEditor(current)
             }
 
             h.handle.visibility = if (picked.size > 1) View.VISIBLE else View.GONE
             h.handle.setOnTouchListener { v, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN && !busy) {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && !locked) {
                     touchHelper.startDrag(h)
                     v.performClick()
                 }
@@ -857,7 +934,7 @@ class MainActivity : AppCompatActivity() {
             }
             // 拼接勾选框：单个视频时无意义，隐藏
             h.cbCat.visibility = if (!pf.isAudio && picked.count { !it.isAudio } > 1) View.VISIBLE else View.GONE
-            h.cbCat.isEnabled = !busy
+            h.cbCat.isEnabled = !locked
             h.cbCat.setOnCheckedChangeListener(null)
             h.cbCat.isChecked = pf.inConcat
             h.cbCat.setOnCheckedChangeListener { _, checked ->
@@ -866,13 +943,70 @@ class MainActivity : AppCompatActivity() {
                 syncMasterConcat()
                 updateStartText()
             }
-            h.del.isEnabled = !busy
-            h.del.alpha = if (busy) 0.4f else 1f
+            h.del.isEnabled = !locked
+            h.del.alpha = if (locked) 0.4f else 1f
             h.del.setOnClickListener {
                 val pos = h.bindingAdapterPosition
-                if (busy || pos == RecyclerView.NO_POSITION) return@setOnClickListener
-                picked.removeAt(pos).thumbnail?.recycle()
-                refreshFileList()
+                if (locked || pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                removeFileWithUndo(pos)
+            }
+        }
+    }
+
+    /** 移除单个文件并提供撤销入口，避免误触丢失裁剪与封面设置。 */
+    private fun removeFileWithUndo(position: Int) {
+        if (position !in picked.indices) return
+        pendingUndoFile?.let { previous ->
+            if (picked.indexOf(previous) < 0) previous.thumbnail?.recycle()
+        }
+        val removed = picked.removeAt(position)
+        pendingUndoFile = removed
+        refreshFileList()
+
+        val anchor = if (actionBar.visibility == View.VISIBLE) actionBar else bottomNav
+        Snackbar.make(
+            findViewById<View>(android.R.id.content),
+            getString(R.string.snackbar_removed, removed.name),
+            Snackbar.LENGTH_LONG,
+        )
+            .setAnchorView(anchor)
+            .setAction(R.string.action_undo) {
+                if (busy || preparingStart) return@setAction
+                if (picked.indexOf(removed) < 0) {
+                    val insertAt = position.coerceIn(0, picked.size)
+                    picked.add(insertAt, removed)
+                    if (pendingUndoFile === removed) pendingUndoFile = null
+                    refreshFileList()
+                }
+            }
+            .addCallback(object : Snackbar.Callback() {
+                override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
+                    if (event != DISMISS_EVENT_ACTION && picked.indexOf(removed) < 0) {
+                        removed.thumbnail?.recycle()
+                        if (pendingUndoFile === removed) pendingUndoFile = null
+                    }
+                }
+            })
+            .show()
+    }
+
+    /** 导入后在后台预读时长与文件大小，既展示在列表中，也让点击裁剪与开始处理更跟手。 */
+    private fun requestMetadata(pf: PickedFile) {
+        if (pf.metaLoaded || !inFlightMetadata.add(pf)) return
+        lifecycleScope.launch {
+            try {
+                val (size, duration) = withContext(Dispatchers.IO) {
+                    val s = if (pf.sizeBytes > 0L) pf.sizeBytes else contentSize(pf.uri)
+                    val d = if (pf.durationMs > 0L) pf.durationMs else durationMs(pf.uri)
+                    s to d
+                }
+                if (size > 0L) pf.sizeBytes = size
+                if (duration > 0L) pf.durationMs = duration
+                pf.metaLoaded = true
+                val position = picked.indexOf(pf)
+                if (position >= 0) fileAdapter.notifyItemChanged(position)
+            } finally {
+                inFlightMetadata.remove(pf)
             }
         }
     }
@@ -880,26 +1014,33 @@ class MainActivity : AppCompatActivity() {
     /** 用独立 FFmpeg 线程池并行抽取低分辨率关键帧，系统缩略图仅作为失败兜底。 */
     private fun requestThumbnail(pf: PickedFile) {
         if (pf.isAudio) return
-        if (pf.thumbnailRequested) return
-        pf.thumbnailRequested = true
+        if (pf.thumbnail != null && !pf.thumbnail!!.isRecycled) return
+        if (pf.thumbnailFailed || !inFlightThumbnails.add(pf)) return
         val revision = pf.editRevision
         val hasEdits = pf.clipRanges != null || pf.coverPositionMs != null
         val previewAtMs = pf.coverPositionMs ?: pf.clipRanges?.firstOrNull()?.startMs ?: 0L
         lifecycleScope.launch {
-            val bitmap = withContext(Dispatchers.IO) {
-                loadFfmpegThumbnail(pf.uri, previewAtMs, pf.coverPositionMs != null)
-            } ?: withContext(Dispatchers.IO) {
-                if (hasEdits) loadThumbnailFrame(pf.uri, previewAtMs)
-                else loadSystemThumbnail(pf.uri) ?: loadThumbnailFrame(pf.uri, -1L)
-            }
-            if (revision != pf.editRevision || picked.indexOf(pf) < 0) {
-                bitmap?.recycle()
-                return@launch
-            }
-            if (bitmap != null) {
-                pf.thumbnail = bitmap
-                val position = picked.indexOf(pf)
-                if (position >= 0) fileAdapter.notifyItemChanged(position)
+            try {
+                val bitmap = withContext(Dispatchers.IO) {
+                    loadFfmpegThumbnail(pf.uri, previewAtMs, pf.coverPositionMs != null)
+                } ?: withContext(Dispatchers.IO) {
+                    if (hasEdits) loadThumbnailFrame(pf.uri, previewAtMs)
+                    else loadSystemThumbnail(pf.uri) ?: loadThumbnailFrame(pf.uri, -1L)
+                }
+                if (revision != pf.editRevision || picked.indexOf(pf) < 0) {
+                    bitmap?.recycle()
+                    return@launch
+                }
+                if (bitmap != null) {
+                    pf.thumbnail = bitmap
+                    pf.thumbnailFailed = false
+                    val position = picked.indexOf(pf)
+                    if (position >= 0) fileAdapter.notifyItemChanged(position)
+                } else {
+                    pf.thumbnailFailed = true
+                }
+            } finally {
+                inFlightThumbnails.remove(pf)
             }
         }
     }
@@ -970,16 +1111,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fileMetaText(pf: PickedFile): String {
-        if (pf.isAudio) return getString(R.string.meta_audio)
-        val hasCover = pf.coverPositionMs != null
-        val ranges = pf.clipRanges ?: return getString(if (hasCover) R.string.meta_video_cover else R.string.meta_video_full)
-        val kept = formatShortTime(ranges.sumOf { it.durationMs })
-        return if (hasCover) getString(R.string.meta_video_trimmed_cover, ranges.size, kept)
-        else getString(R.string.meta_video_trimmed, ranges.size, kept)
+        val parts = ArrayList<String>(4)
+        pf.failedHint?.let { parts.add(it) }
+        val ranges = pf.clipRanges
+        if (ranges != null) {
+            val kept = formatShortTime(ranges.sumOf { it.durationMs })
+            parts.add(getString(R.string.meta_video_trimmed, ranges.size, kept))
+            if (pf.coverPositionMs != null) parts.add(getString(R.string.meta_cover_tag))
+            if (pf.sizeBytes > 0L) parts.add(formatBytes(pf.sizeBytes))
+            return parts.joinToString(" · ")
+        }
+        if (pf.durationMs > 0L) parts.add(formatShortTime(pf.durationMs))
+        if (pf.sizeBytes > 0L) parts.add(formatBytes(pf.sizeBytes))
+        if (pf.isAudio) {
+            parts.add(
+                if (parts.isEmpty()) getString(R.string.meta_audio)
+                else getString(R.string.meta_audio_short)
+            )
+        } else {
+            val hasCover = pf.coverPositionMs != null
+            parts.add(
+                when {
+                    hasCover && parts.isNotEmpty() -> getString(R.string.meta_cover_tag)
+                    hasCover -> getString(R.string.meta_video_cover)
+                    parts.isNotEmpty() -> getString(R.string.meta_video_full_short)
+                    else -> getString(R.string.meta_video_full)
+                }
+            )
+        }
+        return parts.joinToString(" · ")
     }
 
     private fun showRenameDialog(pf: PickedFile) {
-        if (busy || picked.indexOf(pf) < 0) return
+        if (busy || preparingStart || picked.indexOf(pf) < 0) return
         val extension = pf.name.substringAfterLast('.', "")
         val currentBase = pf.name.substringBeforeLast('.', pf.name)
         val padding = dp(20)
@@ -991,7 +1155,7 @@ class MainActivity : AppCompatActivity() {
             filters = arrayOf(android.text.InputFilter.LengthFilter(100))
             setPadding(padding, padding / 2, padding, padding / 2)
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.rename_title)
             .setView(input)
             .setNegativeButton(R.string.dialog_cancel, null)
@@ -1025,6 +1189,7 @@ class MainActivity : AppCompatActivity() {
                         showNameError(getString(R.string.rename_err_trailing_dot), rawBase.lastIndexOf('.'))
                     else -> {
                         pf.name = if (extension.isEmpty()) newBase else "$newBase.$extension"
+                        pf.failedHint = null
                         val position = picked.indexOf(pf)
                         if (position >= 0) fileAdapter.notifyItemChanged(position)
                         dialog.dismiss()
@@ -1036,44 +1201,57 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
 
+    private fun openClipEditorWithDuration(pf: PickedFile, duration: Long) {
+        if (busy || preparingStart || picked.indexOf(pf) < 0) return
+        if (duration < 500L) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.trim_error_title)
+                .setMessage(R.string.trim_error_msg)
+                .setPositiveButton(R.string.dialog_got_it, null)
+                .show()
+            return
+        }
+        val concatVideos = picked.filter { it.inConcat && !it.isAudio }
+        val isSecondaryConcatItem = concatVideos.size >= 2 && pf.inConcat && concatVideos.firstOrNull() !== pf
+        val initial = pf.clipRanges ?: listOf(ClipRange(0L, duration))
+        showClipEditorDialog(
+            context = this,
+            uri = pf.uri,
+            fileName = pf.name,
+            durationMs = duration,
+            initialRanges = initial,
+            initialCoverPositionMs = pf.coverPositionMs,
+            isSecondaryConcatItem = isSecondaryConcatItem,
+        ) { ranges, coverPositionMs ->
+            val normalized = normalizeClipRanges(ranges, duration)
+            pf.clipRanges = if (isFullClip(normalized, duration)) null else normalized
+            pf.coverPositionMs = coverPositionMs
+            pf.failedHint = null
+            pf.editRevision++
+            pf.thumbnail?.recycle()
+            pf.thumbnail = null
+            pf.thumbnailFailed = false
+            val position = picked.indexOf(pf)
+            if (position >= 0) fileAdapter.notifyItemChanged(position)
+        }
+    }
+
     private fun showClipEditor(pf: PickedFile) {
-        if (pf.isAudio) return
+        if (pf.isAudio || busy || preparingStart) return
+        if (pf.durationMs > 0L) {
+            openClipEditorWithDuration(pf, pf.durationMs)
+            return
+        }
         if (clipEditorLoading) return
         clipEditorLoading = true
+        Toast.makeText(this, R.string.clip_toast_reading_info, Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val duration = try {
                 withContext(Dispatchers.IO) { sourceDurationMs(pf) }
             } finally {
                 clipEditorLoading = false
             }
-            if (busy || picked.indexOf(pf) < 0) return@launch
-            if (duration < 500L) {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle(R.string.trim_error_title)
-                    .setMessage(R.string.trim_error_msg)
-                    .setPositiveButton(R.string.dialog_got_it, null)
-                    .show()
-                return@launch
-            }
-            val initial = pf.clipRanges ?: listOf(ClipRange(0L, duration))
-            showClipEditorDialog(
-                this@MainActivity,
-                pf.uri,
-                pf.name,
-                duration,
-                initial,
-                pf.coverPositionMs,
-            ) { ranges, coverPositionMs ->
-                val normalized = normalizeClipRanges(ranges, duration)
-                pf.clipRanges = if (isFullClip(normalized, duration)) null else normalized
-                pf.coverPositionMs = coverPositionMs
-                pf.editRevision++
-                pf.thumbnail?.recycle()
-                pf.thumbnail = null
-                pf.thumbnailRequested = false
-                val position = picked.indexOf(pf)
-                if (position >= 0) fileAdapter.notifyItemChanged(position)
-            }
+            openClipEditorWithDuration(pf, duration)
         }
     }
 
@@ -1095,7 +1273,7 @@ class MainActivity : AppCompatActivity() {
         override fun onMove(
             rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder,
         ): Boolean {
-            if (busy) return false
+            if (busy || preparingStart) return false
             val from = vh.bindingAdapterPosition
             val to = target.bindingAdapterPosition
             if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
@@ -1105,11 +1283,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
-        override fun isLongPressDragEnabled() = !busy
+        override fun isLongPressDragEnabled() = !busy && !preparingStart
     })
 
     @Suppress("NotifyDataSetChanged")
     private fun refreshFileList() {
+        picked.forEach(::requestMetadata)
         picked.filterNot { it.isAudio }.forEach(::requestThumbnail)
         fileAdapter.notifyDataSetChanged()
 
@@ -1128,14 +1307,26 @@ class MainActivity : AppCompatActivity() {
         tvFilesHint.visibility = if (videos > 0) View.VISIBLE else View.GONE
         concatRow.visibility = if (videos > 1) View.VISIBLE else View.GONE
 
+        val locked = busy || preparingStart
+        btnPick.isEnabled = !locked
+        btnAddMore.isEnabled = !locked
+        btnClearFiles.isEnabled = !locked
+        sbTarget.isEnabled = !locked && !isRepairMode()
+        sbStrength.isEnabled = !locked && !isRepairMode()
+        swGentlePitch.isEnabled = !locked && !isRepairMode()
+        btnModeLoudnorm.isEnabled = !locked
         actionBar.visibility = if (busy || hasFiles) View.VISIBLE else View.GONE
-        btnStart.isEnabled = if (busy) !cancelRequested.get() else hasFiles
-        cbConcat.isEnabled = videos > 1 && !busy
+        btnStart.isEnabled = when {
+            busy -> !cancelRequested.get()
+            preparingStart -> false
+            else -> hasFiles
+        }
+        cbConcat.isEnabled = videos > 1 && !locked
 
         if (audios > 0 && isRepairMode()) {
             modeToggle.check(R.id.btnModeLoudnorm)
         }
-        btnModeRepair.isEnabled = !busy && audios == 0
+        btnModeRepair.isEnabled = !locked && audios == 0
 
         syncMasterConcat()
         updateStartText()
@@ -1154,16 +1345,17 @@ class MainActivity : AppCompatActivity() {
         cardOptions.visibility = if (b) View.GONE else View.VISIBLE
         actionBar.visibility = if (b || picked.isNotEmpty()) View.VISIBLE else View.GONE
 
-        btnPick.isEnabled = !b
-        btnAddMore.isEnabled = !b
-        btnClearFiles.isEnabled = !b
-        btnStart.isEnabled = if (b) !cancelRequested.get() else picked.isNotEmpty()
-        sbTarget.isEnabled = !b && !isRepairMode()
-        sbStrength.isEnabled = !b && !isRepairMode()
-        swGentlePitch.isEnabled = !b && !isRepairMode()
-        btnModeLoudnorm.isEnabled = !b
-        btnModeRepair.isEnabled = !b && picked.none { it.isAudio }
-        cbConcat.isEnabled = !b && picked.count { !it.isAudio } > 1
+        val locked = b || preparingStart
+        btnPick.isEnabled = !locked
+        btnAddMore.isEnabled = !locked
+        btnClearFiles.isEnabled = !locked
+        btnStart.isEnabled = if (b) !cancelRequested.get() else (!preparingStart && picked.isNotEmpty())
+        sbTarget.isEnabled = !locked && !isRepairMode()
+        sbStrength.isEnabled = !locked && !isRepairMode()
+        swGentlePitch.isEnabled = !locked && !isRepairMode()
+        btnModeLoudnorm.isEnabled = !locked
+        btnModeRepair.isEnabled = !locked && picked.none { it.isAudio }
+        cbConcat.isEnabled = !locked && picked.count { !it.isAudio } > 1
         fileAdapter.notifyDataSetChanged()
 
         if (b) {
@@ -1182,6 +1374,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startProcessingWithStorageCheck() {
+        if (busy || preparingStart || picked.isEmpty()) return
         val customOutputTreeUri = settings.getString("output_tree_uri", null)
         val hideVideos = settings.getBoolean("hide_videos", false)
         if (customOutputTreeUri != null || !hideVideos) {
@@ -1192,7 +1385,7 @@ class MainActivity : AppCompatActivity() {
             startProcessing()
             return
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.perm_hidden_title)
             .setMessage(R.string.perm_hidden_msg)
             .setNegativeButton(R.string.dialog_cancel, null)
@@ -1211,7 +1404,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHiddenStoragePermissionMessage() {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.perm_hidden_denied_title)
             .setMessage(R.string.perm_hidden_denied_msg)
             .setPositiveButton(R.string.dialog_got_it, null)
@@ -1219,81 +1412,125 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startProcessing() {
-        val required = requiredFreeBytes()
-        val available = StatFs(cacheDir.absolutePath).availableBytes
-        if (required > 0 && available < required) {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.storage_low_title)
-                .setMessage(getString(R.string.storage_low_msg, formatBytes(required), formatBytes(available)))
-                .setPositiveButton(R.string.dialog_got_it, null)
-                .show()
-            return
-        }
+        if (busy || preparingStart || picked.isEmpty()) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            pendingStartAfterNotification = true
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
         }
+        launchProcessingAsync()
+    }
 
+    /** 在后台线程完成磁盘估算与未缓存时长的补读，点击「开始处理」瞬间不阻塞主线程。 */
+    private fun launchProcessingAsync() {
+        if (busy || preparingStart || picked.isEmpty()) return
+        preparingStart = true
+        updateStartText()
+        btnPick.isEnabled = false
+        btnAddMore.isEnabled = false
+        btnClearFiles.isEnabled = false
+
+        val snapshot = picked.toList()
+        val doConcat = willConcat()
         val target = targetLufs()
         val strength = strength()
         val repair = isRepairMode()
+        val gentlePitch = swGentlePitch.isChecked && !repair
         val fastMode = settings.getBoolean("fast_mode", true)
         val hideVideos = settings.getBoolean("hide_videos", false)
         val customOutputTreeUri = settings.getString("output_tree_uri", null)
-        val request = ProcessingRequest(
-            runId = System.currentTimeMillis(),
-            target = target,
-            strength = strength,
-            repair = repair,
-            gentlePitch = swGentlePitch.isChecked && !repair,
-            fastMode = fastMode,
-            hideVideos = hideVideos,
-            customOutputTreeUri = customOutputTreeUri,
-            files = picked.map { file ->
-                ProcessingInput(
-                    uriText = file.uri.toString(),
-                    name = file.name,
-                    durationMs = sourceDurationMs(file),
-                    clipRanges = file.clipRanges?.toList(),
-                    coverPositionMs = file.coverPositionMs,
-                    inConcat = file.inConcat,
-                    isAudio = file.isAudio,
-                )
-            },
-            parallelJobs = settings.getInt(
-                SettingsPanel.KEY_PARALLEL_JOBS,
-                SettingsPanel.DEFAULT_PARALLEL_JOBS,
-            ).coerceIn(SettingsPanel.MIN_PARALLEL_JOBS, SettingsPanel.MAX_PARALLEL_JOBS),
-        )
-        cancelRequested.set(false)
-        setUiBusy(true)
-        tvLog.text = ""
-        tvStage.text = getString(R.string.stage_preparing_ellipsis)
-        try {
-            ProcessingService.start(this, request)
-        } catch (e: Exception) {
-            ProcessingService.acknowledgeResult(request.runId)
-            log(getString(R.string.log_start_failed, e.message ?: getString(R.string.unknown_error)))
-            setUiBusy(false)
-            refreshFileList()
+        val parallelJobs = settings.getInt(
+            SettingsPanel.KEY_PARALLEL_JOBS,
+            SettingsPanel.DEFAULT_PARALLEL_JOBS,
+        ).coerceIn(SettingsPanel.MIN_PARALLEL_JOBS, SettingsPanel.MAX_PARALLEL_JOBS)
+
+        lifecycleScope.launch {
+            val prep = try {
+                withContext(Dispatchers.IO) {
+                    val required = requiredFreeBytes(snapshot, doConcat)
+                    val available = StatFs(cacheDir.absolutePath).availableBytes
+                    if (required > 0 && available < required) {
+                        Triple<ProcessingRequest?, Long, Long>(null, required, available)
+                    } else {
+                        val request = ProcessingRequest(
+                            runId = System.currentTimeMillis(),
+                            target = target,
+                            strength = strength,
+                            repair = repair,
+                            gentlePitch = gentlePitch,
+                            fastMode = fastMode,
+                            hideVideos = hideVideos,
+                            customOutputTreeUri = customOutputTreeUri,
+                            files = snapshot.map { file ->
+                                ProcessingInput(
+                                    uriText = file.uri.toString(),
+                                    name = file.name,
+                                    durationMs = sourceDurationMs(file),
+                                    clipRanges = file.clipRanges?.toList(),
+                                    coverPositionMs = file.coverPositionMs,
+                                    inConcat = file.inConcat,
+                                    isAudio = file.isAudio,
+                                )
+                            },
+                            parallelJobs = parallelJobs,
+                        )
+                        Triple(request, required, available)
+                    }
+                }
+            } catch (e: Exception) {
+                preparingStart = false
+                log(getString(R.string.log_start_failed, e.message ?: getString(R.string.unknown_error)))
+                refreshFileList()
+                return@launch
+            }
+
+            preparingStart = false
+            val request = prep.first
+            if (request == null) {
+                refreshFileList()
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle(R.string.storage_low_title)
+                    .setMessage(getString(R.string.storage_low_msg, formatBytes(prep.second), formatBytes(prep.third)))
+                    .setPositiveButton(R.string.dialog_got_it, null)
+                    .show()
+                return@launch
+            }
+
+            snapshot.forEach { it.failedHint = null }
+            cancelRequested.set(false)
+            setUiBusy(true)
+            tvLog.text = ""
+            tvStage.text = getString(R.string.stage_preparing_ellipsis)
+            try {
+                ProcessingService.start(this@MainActivity, request)
+            } catch (e: Exception) {
+                ProcessingService.acknowledgeResult(request.runId)
+                log(getString(R.string.log_start_failed, e.message ?: getString(R.string.unknown_error)))
+                setUiBusy(false)
+                refreshFileList()
+            }
         }
     }
 
-    /** 只查询文件大小和磁盘余量，不读取视频内容，通常可在瞬间完成。 */
-    private fun requiredFreeBytes(): Long {
-        val sizes = picked.associateWith { contentSize(it.uri) }
-        val concatBytes = if (willConcat()) {
-            picked.filter { it.inConcat }.sumOf { sizes[it] ?: 0L }
+    /** 只查询文件大小和磁盘余量，不读取视频内容；优先复用后台预读缓存。 */
+    private fun requiredFreeBytes(files: List<PickedFile>, doConcat: Boolean): Long {
+        val sizes = files.associateWith { file ->
+            if (file.sizeBytes > 0L) file.sizeBytes
+            else contentSize(file.uri).also { if (it > 0L) file.sizeBytes = it }
+        }
+        val concatBytes = if (doConcat) {
+            files.filter { it.inConcat }.sumOf { sizes[it] ?: 0L }
         } else 0L
-        val singleBytes = picked.filter { !willConcat() || !it.inConcat }.sumOf { sizes[it] ?: 0L }
+        val singleBytes = files.filter { !doConcat || !it.inConcat }.sumOf { sizes[it] ?: 0L }
         if (concatBytes + singleBytes == 0L) return 0L
 
         // 裁剪过的单视频会先生成一个精确裁剪缓存；兼容拼接在最终封装时会同时保留
         // 输入副本、硬件合成画面和待发布成品，按三份源文件大小保守估算。
-        val trimmedSingleBytes = picked.filter {
-            (!willConcat() || !it.inConcat) && it.clipRanges != null
+        val trimmedSingleBytes = files.filter {
+            (!doConcat || !it.inConcat) && it.clipRanges != null
         }.sumOf { sizes[it] ?: 0L }
         val estimatedPeak = singleBytes + trimmedSingleBytes + concatBytes * 3
         return (estimatedPeak * 1.15).toLong() + 100L * 1024 * 1024
@@ -1309,8 +1546,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatBytes(bytes: Long): String {
         val gb = bytes / (1024.0 * 1024 * 1024)
-        return if (gb >= 1) String.format("%.1f GB", gb)
-        else String.format("%.0f MB", bytes / (1024.0 * 1024))
+        if (gb >= 1.0) return String.format(java.util.Locale.US, "%.1f GB", gb)
+        val mb = bytes / (1024.0 * 1024)
+        if (mb >= 10.0) return String.format(java.util.Locale.US, "%.0f MB", mb)
+        if (mb >= 1.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+        val kb = (bytes / 1024.0).coerceAtLeast(1.0)
+        return String.format(java.util.Locale.US, "%.0f KB", kb)
     }
 
     private fun displayName(uri: Uri): String? =
