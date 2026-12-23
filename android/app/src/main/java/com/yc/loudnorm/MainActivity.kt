@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -22,7 +23,9 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -30,6 +33,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -37,6 +41,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.os.ConfigurationCompat
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -67,7 +72,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var bottomNav: BottomNavigationView
     private lateinit var tabProcess: View
-    private lateinit var tabSettings: View
+    private lateinit var tabSettings: ScrollView
     private lateinit var svMain: NestedScrollView
 
     private lateinit var cardFiles: View
@@ -117,6 +122,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logSection: View
     private lateinit var tvLog: TextView
     private var renderedJobs: List<JobProgress> = emptyList()
+    private var lastRenderedState: ProcessingService.ProcessingState? = null
+    private var appliedLocaleTag: String = ""
+
+    private data class UiSnapshot(
+        val selectedTab: Int,
+        val modeId: Int,
+        val gentlePitch: Boolean,
+        val fineTuneExpanded: Boolean,
+        val logExpanded: Boolean,
+        val logVisible: Boolean,
+        val logText: String,
+        val hadProgressCard: Boolean,
+        val processScrollY: Int,
+        val settingsScrollY: Int,
+    )
 
     private val settingsPanel by lazy { SettingsPanel(this) }
     private val viewModel by lazy { ViewModelProvider(this)[MainViewModel::class.java] }
@@ -184,6 +204,113 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appliedLocaleTag = currentLocaleTag(resources.configuration)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (bottomNav.selectedItemId == R.id.nav_settings) {
+                    bottomNav.selectedItemId = R.id.nav_process
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
+        val initialSnapshot = UiSnapshot(
+            selectedTab = savedInstanceState?.getInt("selected_tab", R.id.nav_process) ?: R.id.nav_process,
+            modeId = savedInstanceState?.getInt("mode_id", R.id.btnModeLoudnorm) ?: R.id.btnModeLoudnorm,
+            gentlePitch = savedInstanceState?.getBoolean("gentle_pitch", false) ?: false,
+            fineTuneExpanded = savedInstanceState?.getBoolean("fine_tune_expanded", false) ?: false,
+            logExpanded = false,
+            logVisible = false,
+            logText = "",
+            hadProgressCard = false,
+            processScrollY = 0,
+            settingsScrollY = 0,
+        )
+        bindContentView(initialSnapshot)
+
+        observeProcessingState()
+        if (savedInstanceState == null) {
+            handleShareIntent(intent)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val newLocaleTag = currentLocaleTag(newConfig)
+        if (newLocaleTag != appliedLocaleTag) {
+            appliedLocaleTag = newLocaleTag
+            rebuildUiForLocaleChange()
+        }
+    }
+
+    private fun currentLocaleTag(config: Configuration): String =
+        ConfigurationCompat.getLocales(config).toLanguageTags()
+
+    /** 切换语言时原地重建视图树，避免 Activity/Window 销毁带来的黑屏闪烁。 */
+    private fun rebuildUiForLocaleChange() {
+        val snapshot = UiSnapshot(
+            selectedTab = bottomNav.selectedItemId,
+            modeId = modeToggle.checkedButtonId,
+            gentlePitch = swGentlePitch.isChecked,
+            fineTuneExpanded = panelFineTune.visibility == View.VISIBLE,
+            logExpanded = tvLog.visibility == View.VISIBLE,
+            logVisible = logSection.visibility == View.VISIBLE,
+            logText = tvLog.text.toString(),
+            hadProgressCard = progressCard.visibility == View.VISIBLE,
+            processScrollY = svMain.scrollY,
+            settingsScrollY = tabSettings.scrollY,
+        )
+
+        touchHelper.attachToRecyclerView(null)
+        rvFiles.adapter = null
+        renderedJobs = emptyList()
+        picked.forEach { file ->
+            if (file.failedHint != null) {
+                file.failedHint = getString(R.string.meta_last_failed)
+            }
+        }
+
+        bindContentView(snapshot)
+        restoreScrollBeforeDraw(svMain, snapshot.processScrollY)
+        restoreScrollBeforeDraw(tabSettings, snapshot.settingsScrollY)
+
+        val contentRoot = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        if (contentRoot != null) {
+            contentRoot.alpha = 0.88f
+            contentRoot.animate()
+                .alpha(1f)
+                .setDuration(130L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+    }
+
+    private fun restoreScrollBeforeDraw(view: View, scrollY: Int) {
+        if (scrollY <= 0) return
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (view.viewTreeObserver.isAlive) {
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                }
+                view.scrollTo(0, scrollY)
+                return true
+            }
+        })
+    }
+
+    private fun applyModeUi(repair: Boolean) {
+        if (repair) swGentlePitch.isChecked = false
+        groupLoudnormOptions.visibility = if (repair) View.GONE else View.VISIBLE
+        groupRepairHint.visibility = if (repair) View.VISIBLE else View.GONE
+        swGentlePitch.isEnabled = !repair && !busy
+        sbTarget.isEnabled = !repair && !busy
+        sbStrength.isEnabled = !repair && !busy
+    }
+
+    private fun bindContentView(snapshot: UiSnapshot) {
         setContentView(R.layout.activity_main)
 
         bottomNav = findViewById(R.id.bottomNav)
@@ -245,22 +372,8 @@ class MainActivity : AppCompatActivity() {
             chooseFolder.launch(null)
         }
 
-        bottomNav.setOnItemSelectedListener { item ->
-            showTab(item.itemId)
-            true
-        }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (bottomNav.selectedItemId == R.id.nav_settings) {
-                    bottomNav.selectedItemId = R.id.nav_process
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
-
-        findViewById<TextView>(R.id.toggleLog).setOnClickListener { view ->
+        val toggleLog = findViewById<TextView>(R.id.toggleLog)
+        toggleLog.setOnClickListener { view ->
             val show = tvLog.visibility != View.VISIBLE
             tvLog.visibility = if (show) View.VISIBLE else View.GONE
             (view as TextView).text = getString(if (show) R.string.log_toggle_expanded else R.string.log_toggle_collapsed)
@@ -270,6 +383,10 @@ class MainActivity : AppCompatActivity() {
         sbStrength.progress = settings.getInt("strength_progress", 35).coerceIn(0, sbStrength.max)
         updateParamTexts()
         syncPresetChipFromSliders()
+
+        panelFineTune.visibility = if (snapshot.fineTuneExpanded) View.VISIBLE else View.GONE
+        tvToggleParams.text = getString(if (snapshot.fineTuneExpanded) R.string.toggle_collapse else R.string.toggle_fine_tune)
+        ivToggleParams.rotation = if (snapshot.fineTuneExpanded) 180f else 0f
 
         rowParamHeader.setOnClickListener {
             val expand = panelFineTune.visibility != View.VISIBLE
@@ -314,13 +431,7 @@ class MainActivity : AppCompatActivity() {
 
         modeToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
-            val repair = checkedId == R.id.btnModeRepair
-            if (repair) swGentlePitch.isChecked = false
-            groupLoudnormOptions.visibility = if (repair) View.GONE else View.VISIBLE
-            groupRepairHint.visibility = if (repair) View.VISIBLE else View.GONE
-            swGentlePitch.isEnabled = !repair && !busy
-            sbTarget.isEnabled = !repair && !busy
-            sbStrength.isEnabled = !repair && !busy
+            applyModeUi(checkedId == R.id.btnModeRepair)
             updateStartText()
         }
 
@@ -358,23 +469,39 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val initialTab = savedInstanceState?.getInt("selected_tab", R.id.nav_process) ?: R.id.nav_process
-        savedInstanceState?.getInt("mode_id", R.id.btnModeLoudnorm)?.let { modeId ->
-            if (modeId == R.id.btnModeRepair || modeId == R.id.btnModeLoudnorm) {
-                modeToggle.check(modeId)
+        val modeId = if (snapshot.modeId == R.id.btnModeRepair) R.id.btnModeRepair else R.id.btnModeLoudnorm
+        modeToggle.check(modeId)
+        applyModeUi(modeId == R.id.btnModeRepair)
+        swGentlePitch.isChecked = snapshot.gentlePitch && !isRepairMode()
+
+        bottomNav.selectedItemId = snapshot.selectedTab
+        bottomNav.setOnItemSelectedListener { item ->
+            showTab(item.itemId)
+            true
+        }
+        showTab(snapshot.selectedTab, refreshSettings = false)
+
+        tvLog.text = snapshot.logText
+        logSection.visibility = if (snapshot.logVisible || busy) View.VISIBLE else View.GONE
+        tvLog.visibility = if (snapshot.logExpanded) View.VISIBLE else View.GONE
+        toggleLog.text = getString(if (snapshot.logExpanded) R.string.log_toggle_expanded else R.string.log_toggle_collapsed)
+
+        if (busy) {
+            cardFiles.visibility = View.GONE
+            cardOptions.visibility = View.GONE
+            progressCard.visibility = View.VISIBLE
+            logSection.visibility = View.VISIBLE
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        refreshFileList()
+
+        if (busy || snapshot.hadProgressCard) {
+            val stateToRender = ProcessingService.state.value.takeIf { it.runId != 0L } ?: lastRenderedState
+            if (stateToRender != null) {
+                renderProgress(stateToRender)
             }
         }
-        if (savedInstanceState != null) {
-            swGentlePitch.isChecked = savedInstanceState.getBoolean("gentle_pitch", false) && !isRepairMode()
-        }
-        bottomNav.selectedItemId = initialTab
-        showTab(initialTab)
-
-        observeProcessingState()
-        if (savedInstanceState == null) {
-            handleShareIntent(intent)
-        }
-        refreshFileList()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -382,6 +509,7 @@ class MainActivity : AppCompatActivity() {
         outState.putInt("selected_tab", bottomNav.selectedItemId)
         outState.putInt("mode_id", modeToggle.checkedButtonId)
         outState.putBoolean("gentle_pitch", swGentlePitch.isChecked)
+        outState.putBoolean("fine_tune_expanded", panelFineTune.visibility == View.VISIBLE)
     }
 
     override fun onResume() {
@@ -426,11 +554,11 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showTab(itemId: Int) {
+    private fun showTab(itemId: Int, refreshSettings: Boolean = true) {
         val showSettings = itemId == R.id.nav_settings
         tabProcess.visibility = if (showSettings) View.GONE else View.VISIBLE
         tabSettings.visibility = if (showSettings) View.VISIBLE else View.GONE
-        if (showSettings) settingsPanel.refresh()
+        if (showSettings && refreshSettings) settingsPanel.refresh()
     }
 
     private fun hidePreviousResult() {
@@ -440,6 +568,7 @@ class MainActivity : AppCompatActivity() {
         tvLog.visibility = View.GONE
         findViewById<TextView>(R.id.toggleLog).text = getString(R.string.log_toggle_collapsed)
         renderedJobs = emptyList()
+        lastRenderedState = null
         outputActionsGroup.visibility = View.GONE
         outputListContainer.removeAllViews()
     }
@@ -523,6 +652,7 @@ class MainActivity : AppCompatActivity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun renderProgress(state: ProcessingService.ProcessingState) {
+        lastRenderedState = state
         progressCard.visibility = View.VISIBLE
         logSection.visibility = View.VISIBLE
         val result = state.result
