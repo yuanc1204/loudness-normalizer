@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.View
@@ -28,7 +27,6 @@ class SettingsPanel(private val context: Context) {
     private lateinit var tvThreadsValue: TextView
     private lateinit var btnThreadsMinus: Button
     private lateinit var btnThreadsPlus: Button
-    private lateinit var btnBackgroundSpeed: Button
     private lateinit var swProgressIsland: MaterialSwitch
     private lateinit var langToggle: MaterialButtonToggleGroup
     private lateinit var swAutoUpdate: MaterialSwitch
@@ -53,7 +51,6 @@ class SettingsPanel(private val context: Context) {
         tvThreadsValue = root.findViewById(R.id.tvThreadsValue)
         btnThreadsMinus = root.findViewById(R.id.btnThreadsMinus)
         btnThreadsPlus = root.findViewById(R.id.btnThreadsPlus)
-        btnBackgroundSpeed = root.findViewById(R.id.btnBackgroundSpeed)
         swProgressIsland = root.findViewById(R.id.swProgressIsland)
         langToggle = root.findViewById(R.id.langToggle)
         swAutoUpdate = root.findViewById(R.id.swAutoUpdate)
@@ -72,7 +69,6 @@ class SettingsPanel(private val context: Context) {
             settings.edit().remove("output_tree_uri").apply()
             updateSaveLocation()
         }
-        btnBackgroundSpeed.setOnClickListener { requestUnrestrictedBackground() }
 
         btnThreadsMinus.setOnClickListener { updateParallelJobs(currentParallelJobs() - 1) }
         btnThreadsPlus.setOnClickListener { updateParallelJobs(currentParallelJobs() + 1) }
@@ -138,7 +134,6 @@ class SettingsPanel(private val context: Context) {
     fun refresh() {
         updateSaveLocation()
         updateParallelJobsUi(currentParallelJobs())
-        updateBackgroundSpeedButton()
         swProgressIsland.isChecked = settings.getBoolean("live_progress", true)
         swAutoUpdate.isChecked = AppUpdater.isAutoCheckEnabled(context)
     }
@@ -170,31 +165,6 @@ class SettingsPanel(private val context: Context) {
         } catch (_: ActivityNotFoundException) {
             context.startActivity(notifications)
         }
-    }
-
-    private fun requestUnrestrictedBackground() {
-        val powerManager = context.getSystemService(PowerManager::class.java)
-        val packageName = context.packageName
-        if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
-        try {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName"),
-                )
-            )
-        } catch (_: Exception) {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
-    }
-
-    private fun updateBackgroundSpeedButton() {
-        val allowed = context.getSystemService(PowerManager::class.java)
-            .isIgnoringBatteryOptimizations(context.packageName)
-        btnBackgroundSpeed.text = context.getString(
-            if (allowed) R.string.settings_bg_allowed else R.string.settings_bg_enable
-        )
-        btnBackgroundSpeed.isEnabled = !allowed
     }
 
     private fun updateSaveLocation() {

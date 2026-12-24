@@ -167,10 +167,6 @@
     <string name="settings_threads_desc">Max concurrent tasks (default 3, range 1–8). Fixed to 1 when gentle pitch reduction is on.</string>
     <string name="settings_fast_title">Fast audio encoding</string>
     <string name="settings_fast_desc">Uses faster AAC encoding with slightly lower quality. Enabled by default.</string>
-    <string name="settings_bg_title">Unrestricted background</string>
-    <string name="settings_bg_desc">Allows unrestricted battery usage to reduce throttling while running in the background.</string>
-    <string name="settings_bg_enable">Enable</string>
-    <string name="settings_bg_allowed">Allowed</string>
     <string name="settings_notif_section">Notifications &amp; progress</string>
     <string name="settings_live_title">Status bar live progress</string>
     <string name="settings_live_desc">On Android 16 and supported systems, shows percentage in the status bar pill; otherwise uses a normal progress notification.</string>

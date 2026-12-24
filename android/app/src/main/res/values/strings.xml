@@ -167,10 +167,6 @@
     <string name="settings_threads_desc">同时处理的任务数（默认 3，范围 1～8）；开启柔和降调时固定为 1。</string>
     <string name="settings_fast_title">快速音频编码</string>
     <string name="settings_fast_desc">使用更快的 AAC 编码方式，可能轻微降低音质。默认开启。</string>
-    <string name="settings_bg_title">后台全速运行</string>
-    <string name="settings_bg_desc">允许“无限制电池”后，切到后台时更不容易被省电策略降速。</string>
-    <string name="settings_bg_enable">去开启</string>
-    <string name="settings_bg_allowed">已允许</string>
     <string name="settings_notif_section">通知与进度</string>
     <string name="settings_live_title">状态栏实时进度（系统灵动岛）</string>
     <string name="settings_live_desc">Android 16 及支持实时通知的系统可在状态栏胶囊显示百分比；不支持时显示普通进度通知。</string>
