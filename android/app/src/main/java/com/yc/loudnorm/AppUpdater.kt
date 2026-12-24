@@ -239,6 +239,12 @@ object AppUpdater {
         result = result.replace(Regex("(?m)^#{1,6}\\s+"), "")
         result = result.replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")
         result = result.replace(Regex("`([^`]+)`"), "$1")
+        // 应用内更新面向已安装用户，去掉面向首次下载者的「安装 / Installation」说明段
+        result = result.lines()
+            .filterNot { line ->
+                line.trim().matches(Regex("^(安装|Installation)(?:[\\s\\u3000]|[：:—–-]).*", RegexOption.IGNORE_CASE))
+            }
+            .joinToString("\n")
         result = result.replace(Regex("\\n{3,}"), "\n\n")
         return result.trim()
     }
