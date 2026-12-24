@@ -214,6 +214,13 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     private val preciseVideoEncodeLock = java.util.concurrent.Semaphore(1)
     private val durationCache = ConcurrentHashMap<String, Long>()
     private val fastVideoComposer = FastVideoComposer(appContext)
+    // 复用前台优先级线程池，避免每次 FFmpeg 调用反复创建与销毁系统线程。
+    private val ffmpegExecutor = Executors.newCachedThreadPool { work ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
+            work.run()
+        }, "Loudnorm:FFmpeg")
+    }
     private var outputFolderName = "响度均衡"
     private var customOutputTreeUri: Uri? = null
     private var gentlePitch = false
@@ -244,7 +251,13 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         fastVideoComposer.cancel()
     }
 
-    suspend fun process(request: ProcessingRequest): BatchResult = coroutineScope {
+    suspend fun process(request: ProcessingRequest): BatchResult = try {
+        processBatch(request)
+    } finally {
+        ffmpegExecutor.shutdown()
+    }
+
+    private suspend fun processBatch(request: ProcessingRequest): BatchResult = coroutineScope {
         gentlePitch = request.gentlePitch && !request.repair
         outputFolderName = if (request.hideVideos) ".响度均衡" else "响度均衡"
         customOutputTreeUri = request.customOutputTreeUri?.let(Uri::parse)
@@ -407,33 +420,22 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     ): FFmpegSession {
         throwIfCancelled()
         val latch = CountDownLatch(1)
-        // FFmpeg 使用自己的执行线程；只提升服务协程的优先级不会影响下一阶段的原生任务。
-        val executor = Executors.newSingleThreadExecutor { work ->
-            Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
-                work.run()
-            }, "Loudnorm:FFmpeg")
-        }
+        val session = FFmpegKit.executeWithArgumentsAsync(
+            args,
+            { latch.countDown() },
+            { log -> onLogLine?.invoke(log.message ?: "") },
+            { statistics -> onTimeMs?.invoke(statistics.time.toDouble()) },
+            ffmpegExecutor,
+        )
+        activeSessionIds.add(session.sessionId)
+        if (cancelRequested.get()) FFmpegKit.cancel(session.sessionId)
         try {
-            val session = FFmpegKit.executeWithArgumentsAsync(
-                args,
-                { latch.countDown() },
-                { log -> onLogLine?.invoke(log.message ?: "") },
-                { statistics -> onTimeMs?.invoke(statistics.time.toDouble()) },
-                executor,
-            )
-            activeSessionIds.add(session.sessionId)
-            if (cancelRequested.get()) FFmpegKit.cancel(session.sessionId)
-            try {
-                latch.await()
-            } finally {
-                activeSessionIds.remove(session.sessionId)
-            }
-            throwIfCancelled()
-            return session
+            latch.await()
         } finally {
-            executor.shutdown()
+            activeSessionIds.remove(session.sessionId)
         }
+        throwIfCancelled()
+        return session
     }
 
     private fun contentSize(uri: Uri): Long = try {
@@ -641,20 +643,16 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             return false
         }
         try {
-            var session = encode(FFmpegKitConfig.getSafParameterForWrite(appContext, outUri))
-            if (!ReturnCode.isSuccess(session.returnCode) &&
-                session.getAllLogsAsString(2000).contains("non seekable")
-            ) {
-                val temp = File(cacheDir, "out_${System.nanoTime()}.mp4")
-                try {
-                    session = encode(temp.absolutePath)
-                    if (ReturnCode.isSuccess(session.returnCode) && temp.exists()) {
-                        contentResolver.openOutputStream(outUri)!!.use { output ->
-                            temp.inputStream().use { copyWithCancellation(it, output) }
-                        }
-                    }
-                } finally {
-                    temp.delete()
+            var session: FFmpegSession
+            if (mediaStoreNonSeekable) {
+                session = encodeViaTempFile(outUri, encode)
+            } else {
+                session = encode(FFmpegKitConfig.getSafParameterForWrite(appContext, outUri))
+                if (!ReturnCode.isSuccess(session.returnCode) &&
+                    session.getAllLogsAsString(2000).contains("non seekable")
+                ) {
+                    mediaStoreNonSeekable = true
+                    session = encodeViaTempFile(outUri, encode)
                 }
             }
             if (!ReturnCode.isSuccess(session.returnCode)) {
@@ -674,6 +672,24 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         } catch (e: Exception) {
             contentResolver.delete(outUri, null, null)
             throw e
+        }
+    }
+
+    private fun encodeViaTempFile(
+        outUri: Uri,
+        encode: (String) -> FFmpegSession,
+    ): FFmpegSession {
+        val temp = File(cacheDir, "out_${System.nanoTime()}.mp4")
+        return try {
+            val session = encode(temp.absolutePath)
+            if (ReturnCode.isSuccess(session.returnCode) && temp.exists()) {
+                contentResolver.openOutputStream(outUri)!!.use { output ->
+                    temp.inputStream().use { copyWithCancellation(it, output) }
+                }
+            }
+            session
+        } finally {
+            temp.delete()
         }
     }
 
@@ -2365,6 +2381,9 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     }
 
     companion object {
+        @Volatile
+        private var mediaStoreNonSeekable = false
+
         private val VALID_AAC_SAMPLE_RATES = setOf(
             8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
         )

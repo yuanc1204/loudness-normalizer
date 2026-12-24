@@ -18,8 +18,8 @@ object Engine {
     const val TARGET_LRA = 7.0    // loudnorm 的响度范围参数（线性模式下只作下限用）
     const val TRUE_PEAK = -1.5    // 真峰值上限 dBTP
 
-    // 安全限幅器：拦截分段+整体线性增益后偶发的过载峰，控制在 -1.5 dBFS 以内，不干预正常电平
-    const val SEG_SAFETY = "alimiter=limit=0.841:level=false"
+    // 安全限幅器：拦截分段+整体线性增益后偶发的过载峰，控制在 -1.0 dBFS 以内，启用自动释放减少抽吸感
+    const val SEG_SAFETY = "alimiter=limit=0.891:level=false:asc=true"
 
     // 分段参数（与电脑版一致）
     const val SEG_MIN_LEN = 8.0
@@ -148,10 +148,16 @@ object Engine {
         bounds.add(pts.last().t + 1.0)
 
         val segs = mutableListOf<Seg>()
+        var ptIdx = 0
+        val nPts = pts.size
         for (idx in 0 until bounds.size - 1) {
             val a = bounds[idx]
             val b = bounds[idx + 1]
-            val mVals = pts.filter { it.t in a..b && it.t < b }.map { it.m }
+            while (ptIdx < nPts && pts[ptIdx].t < a) ptIdx++
+            val start = ptIdx
+            while (ptIdx < nPts && pts[ptIdx].t < b) ptIdx++
+            val mVals = ArrayList<Double>(ptIdx - start)
+            for (k in start until ptIdx) mVals.add(pts[k].m)
             val loud = gatedLoudness(mVals)
             val gain = max(SEG_MIN_GAIN, min(SEG_MAX_GAIN, strength * (target - loud)))
             segs.add(Seg(a, b, gain))
@@ -201,11 +207,46 @@ object Engine {
      * ERANGE（"Math result not representable"）直接失败。
      */
     fun computeMeasured(pts: List<Pt>, knots: List<Pair<Double, Double>>): Measured {
-        val gains = pts.map { gainAt(knots, it.t) }
-        val i = gatedLoudness(pts.mapIndexed { k, p -> p.m + gains[k] })
-            .coerceIn(-99.0, 0.0)
-        val sShift = pts.mapIndexedNotNull { k, p -> if (p.s > -110) p.s + gains[k] else null }
-        val v = sShift.filter { it > -70 }
+        // 单遍双指针 O(N + K) 查表，避免长录音上 O(N * K) 扫描与频繁装箱
+        val gains = DoubleArray(pts.size)
+        var kj = 0
+        val kLast = knots.lastIndex
+        val firstT = knots[0].first
+        val firstG = knots[0].second
+        for (idx in pts.indices) {
+            val t = pts[idx].t
+            gains[idx] = if (t <= firstT) {
+                firstG
+            } else {
+                while (kj < kLast - 1 && t > knots[kj + 1].first) kj++
+                if (kj >= kLast) {
+                    knots[kLast].second
+                } else {
+                    val (t0, g0) = knots[kj]
+                    val (t1, g1) = knots[kj + 1]
+                    when {
+                        t >= t1 -> g1
+                        t1 - t0 <= 0.0 -> g0
+                        else -> g0 + (g1 - g0) * (t - t0) / (t1 - t0)
+                    }
+                }
+            }
+        }
+        val iVals = ArrayList<Double>(pts.size)
+        val v = ArrayList<Double>(pts.size)
+        var maxTp = -120.0
+        for (k in pts.indices) {
+            val p = pts[k]
+            val g = gains[k]
+            iVals.add(p.m + g)
+            if (p.s > -110.0) {
+                val shifted = p.s + g
+                if (shifted > -70.0) v.add(shifted)
+            }
+            val tpShifted = p.tp + g
+            if (tpShifted > maxTp) maxTp = tpShifted
+        }
+        val i = gatedLoudness(iVals).coerceIn(-99.0, 0.0)
         val lra = if (v.size < 2) 0.0 else {
             val gate = powerMeanDb(v) - 20
             val kept = v.filter { it >= gate }.sorted()
@@ -220,8 +261,7 @@ object Engine {
             }
         }
         val lraC = lra.coerceIn(0.0, 99.0)
-        val tp = pts.mapIndexed { k, p -> p.tp + gains[k] }.max()
-            .coerceIn(-99.0, -1.0)
+        val tp = maxTp.coerceIn(-99.0, -1.0)
         fun f(d: Double) = String.format(java.util.Locale.US, "%.2f", d)
         return Measured(f(i), f(lraC), f(tp), f((i - 10).coerceIn(-99.0, 0.0)))
     }

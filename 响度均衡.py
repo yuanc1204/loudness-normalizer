@@ -32,8 +32,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 TARGET_LRA = 7.0    # loudnorm 的响度范围参数（线性模式下只作下限用）
 TRUE_PEAK = -1.5    # 真峰值上限 dBTP
 
-# 安全限幅器：拦截分段+整体线性增益后偶发的过载峰，控制在 -1.5 dBFS 以内，不干预正常电平
-SEG_SAFETY = "alimiter=limit=0.841:level=false"
+# 安全限幅器：拦截分段+整体线性增益后偶发的过载峰，控制在 -1.0 dBFS 以内，启用自动释放减少抽吸感
+SEG_SAFETY = "alimiter=limit=0.891:level=false:asc=true"
 
 # 分段参数
 SEG_MIN_LEN = 8.0       # 每段最短秒数
@@ -172,8 +172,15 @@ def make_segments(pts: list[tuple[float, float, float, float]], target: float,
     bounds.append(pts[-1][0] + 1.0)
 
     segs = []
+    pt_idx = 0
+    n_pts = len(pts)
     for a, b in zip(bounds, bounds[1:]):
-        m_vals = [p[1] for p in pts if a <= p[0] < b]
+        while pt_idx < n_pts and pts[pt_idx][0] < a:
+            pt_idx += 1
+        m_vals = []
+        while pt_idx < n_pts and pts[pt_idx][0] < b:
+            m_vals.append(pts[pt_idx][1])
+            pt_idx += 1
         loud = gated_loudness(m_vals)
         gain = max(SEG_MIN_GAIN, min(SEG_MAX_GAIN, strength * (target - loud)))
         segs.append((a, b, gain))
@@ -219,7 +226,28 @@ def compute_measured(pts: list[tuple[float, float, float, float]],
     if not pts or not segs:
         return {"input_i": "-16.00", "input_lra": "7.00", "input_tp": "-1.50", "input_thresh": "-26.00"}
     knots = make_knots(segs)
-    gains = [gain_at(knots, p[0]) for p in pts]
+    # 单遍双指针 O(N + K) 查表，替代逐点线性扫描 knots
+    gains = []
+    kj = 0
+    k_last = len(knots) - 1
+    for p in pts:
+        t = p[0]
+        if t <= knots[0][0]:
+            gains.append(knots[0][1])
+        else:
+            while kj < k_last - 1 and t > knots[kj + 1][0]:
+                kj += 1
+            if kj >= k_last:
+                gains.append(knots[k_last][1])
+            else:
+                t0, g0 = knots[kj]
+                t1, g1 = knots[kj + 1]
+                if t >= t1:
+                    gains.append(g1)
+                elif t1 - t0 <= 0:
+                    gains.append(g0)
+                else:
+                    gains.append(g0 + (g1 - g0) * (t - t0) / (t1 - t0))
 
     i_vals = [p[1] + g for p, g in zip(pts, gains)]
     i_loud = max(-99.0, min(0.0, gated_loudness(i_vals)))
@@ -299,7 +327,7 @@ def write_gain_cmds(knots: list[tuple[float, float]], cmd_path: Path) -> str:
 
 
 def build_linear_filter(vol: str) -> str:
-    """线性均衡滤镜链：已叠加整体偏移的分段增益 → 安全限幅（-1.5 dBFS）。"""
+    """线性均衡滤镜链：已叠加整体偏移的分段增益 → 安全限幅（-1.0 dBFS + 自动释放）。"""
     return f"{vol},{SEG_SAFETY}"
 
 

@@ -109,7 +109,7 @@ class ProcessingReportTest {
         assertEquals(baseKnots, silent)
 
         val linearFilter = Engine.buildLinearFilter("volume=volume=1.5", measureFinal = true)
-        assertEquals("volume=volume=1.5,alimiter=limit=0.841:level=false,ebur128=peak=none:framelog=quiet", linearFilter)
+        assertEquals("volume=volume=1.5,alimiter=limit=0.891:level=false:asc=true,ebur128=peak=none:framelog=quiet", linearFilter)
 
         val summary = """
             [Parsed_ebur128_2 @ 0x1] Summary:

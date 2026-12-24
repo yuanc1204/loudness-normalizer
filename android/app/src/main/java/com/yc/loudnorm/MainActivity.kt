@@ -1091,7 +1091,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 用独立 FFmpeg 线程池并行抽取低分辨率关键帧，系统缩略图仅作为失败兜底。 */
+    /** 未裁剪视频优先读取系统相册缓存封面，缺失或已编辑时再由 FFmpeg 线程池并行抽帧。 */
     private fun requestThumbnail(pf: PickedFile) {
         if (pf.isAudio) return
         if (pf.thumbnail != null && !pf.thumbnail!!.isRecycled) return
@@ -1102,10 +1102,14 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val bitmap = withContext(Dispatchers.IO) {
-                    loadFfmpegThumbnail(pf.uri, previewAtMs, pf.coverPositionMs != null)
-                } ?: withContext(Dispatchers.IO) {
-                    if (hasEdits) loadThumbnailFrame(pf.uri, previewAtMs)
-                    else loadSystemThumbnail(pf.uri) ?: loadThumbnailFrame(pf.uri, -1L)
+                    if (hasEdits) {
+                        loadFfmpegThumbnail(pf.uri, previewAtMs, pf.coverPositionMs != null)
+                            ?: loadThumbnailFrame(pf.uri, previewAtMs)
+                    } else {
+                        loadSystemThumbnail(pf.uri)
+                            ?: loadFfmpegThumbnail(pf.uri, 0L, false)
+                            ?: loadThumbnailFrame(pf.uri, -1L)
+                    }
                 }
                 if (revision != pf.editRevision || picked.indexOf(pf) < 0) {
                     bitmap?.recycle()

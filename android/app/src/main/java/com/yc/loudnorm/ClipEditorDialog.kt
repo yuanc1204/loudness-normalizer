@@ -130,14 +130,15 @@ fun showClipEditorDialog(
     var displayedFrame: Bitmap? = null
     var pendingFrameRequest: Runnable? = null
     var pendingFramePositionMs: Long? = null
+    var pendingFrameExact = true
     var frameInFlight = false
     var systemFrameExtractor: MediaMetadataRetriever? = null
 
     /**
      * 系统相册能播放但 FFmpeg 无法解码或跳转的视频（常见于聊天应用下载的视频）走此路径。
-     * 抽帧器只在单线程 frameExecutor 中创建和使用，避免跨线程访问系统解码器。
+     * 优先走原生缩放解码避免 4K 全尺寸 Bitmap 分配；拖动中取关键帧保证跟手，松手或微调再精准解码。
      */
-    fun loadSystemFrame(positionMs: Long): Bitmap? {
+    fun loadSystemFrame(positionMs: Long, exact: Boolean): Bitmap? {
         val retriever = systemFrameExtractor ?: MediaMetadataRetriever().let { candidate ->
             try {
                 candidate.setDataSource(context, uri)
@@ -149,8 +150,15 @@ fun showClipEditorDialog(
             }
         }
         val timeUs = positionMs.coerceAtLeast(0L).coerceAtMost(Long.MAX_VALUE / 1000L) * 1000L
+        val option = if (exact) MediaMetadataRetriever.OPTION_CLOSEST
+        else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
         return try {
-            retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)?.let { full ->
+            retriever.getScaledFrameAtTime(
+                timeUs,
+                option,
+                PREVIEW_MAX_DIMENSION,
+                PREVIEW_MAX_DIMENSION,
+            ) ?: retriever.getFrameAtTime(timeUs, option)?.let { full ->
                 val maxDim = PREVIEW_MAX_DIMENSION
                 val maxSrc = maxOf(full.width, full.height)
                 if (maxSrc > maxDim) {
@@ -164,17 +172,14 @@ fun showClipEditorDialog(
                     full.recycle()
                     scaled
                 } else full
-            } ?: retriever.getScaledFrameAtTime(
-                timeUs,
-                MediaMetadataRetriever.OPTION_CLOSEST,
-                PREVIEW_MAX_DIMENSION,
-                PREVIEW_MAX_DIMENSION,
-            ) ?: retriever.getScaledFrameAtTime(
-                timeUs,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                PREVIEW_MAX_DIMENSION,
-                PREVIEW_MAX_DIMENSION,
-            )
+            } ?: if (exact) {
+                retriever.getScaledFrameAtTime(
+                    timeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    PREVIEW_MAX_DIMENSION,
+                    PREVIEW_MAX_DIMENSION,
+                )
+            } else null
         } catch (_: Exception) {
             systemFrameExtractor?.release()
             systemFrameExtractor = null
@@ -182,24 +187,29 @@ fun showClipEditorDialog(
         }
     }
 
-    fun loadFfmpegFrame(positionMs: Long): Bitmap? {
+    fun loadFfmpegFrame(positionMs: Long, exact: Boolean): Bitmap? {
         val output = File(context.cacheDir, "preview_${System.nanoTime()}.jpg")
         return try {
             val seconds = String.format(Locale.US, "%.3f", positionMs / 1000.0)
-            val session = FFmpegKit.executeWithArguments(
-                arrayOf(
-                    "-hide_banner", "-loglevel", "error", "-y",
-                    "-ss", seconds, "-accurate_seek",
-                    "-i", FFmpegKitConfig.getSafParameterForRead(context, uri),
-                    "-map", "0:v:0",
-                    "-frames:v", "1",
-                    "-an",
-                    "-vf", "scale=720:720:force_original_aspect_ratio=decrease",
-                    "-c:v", "mjpeg", "-q:v", "3",
-                    "-f", "image2",
-                    output.absolutePath,
+            val args = buildList {
+                addAll(listOf("-hide_banner", "-loglevel", "error", "-y", "-threads", "1"))
+                if (!exact) addAll(listOf("-skip_frame", "nokey"))
+                addAll(listOf("-ss", seconds))
+                if (exact) add("-accurate_seek")
+                addAll(
+                    listOf(
+                        "-i", FFmpegKitConfig.getSafParameterForRead(context, uri),
+                        "-map", "0:v:0",
+                        "-frames:v", "1",
+                        "-an",
+                        "-vf", "scale=720:720:force_original_aspect_ratio=decrease",
+                        "-c:v", "mjpeg", "-q:v", "3",
+                        "-f", "image2",
+                        output.absolutePath,
+                    )
                 )
-            )
+            }.toTypedArray()
+            val session = FFmpegKit.executeWithArguments(args)
             if (ReturnCode.isSuccess(session.returnCode) && output.exists()) {
                 BitmapFactory.decodeFile(output.absolutePath)
             } else null
@@ -213,11 +223,12 @@ fun showClipEditorDialog(
     fun startNextFrameRequest() {
         if (frameClosed.get() || frameInFlight) return
         val requestedAt = pendingFramePositionMs ?: return
+        val exact = pendingFrameExact
         pendingFramePositionMs = null
         val generation = frameGeneration.get()
         frameInFlight = true
         frameExecutor.execute {
-            val bitmap = loadSystemFrame(requestedAt) ?: loadFfmpegFrame(requestedAt)
+            val bitmap = loadSystemFrame(requestedAt, exact) ?: loadFfmpegFrame(requestedAt, exact)
             handler.post {
                 frameInFlight = false
                 if (frameClosed.get() || generation != frameGeneration.get()) {
@@ -242,12 +253,13 @@ fun showClipEditorDialog(
         }
     }
 
-    fun requestStillFrame(positionMs: Long) {
+    fun requestStillFrame(positionMs: Long, exact: Boolean = true) {
         val requestedAt = if (durationMs > 40L) {
             positionMs.coerceIn(0L, durationMs - 40L)
         } else 0L
         frameGeneration.incrementAndGet()
         pendingFramePositionMs = requestedAt
+        pendingFrameExact = exact
         pendingFrameRequest?.let { handler.removeCallbacks(it) }
         if (displayedFrame == null) {
             previewStatus.text = context.getString(R.string.clip_generating_preview)
@@ -257,7 +269,7 @@ fun showClipEditorDialog(
             if (!frameClosed.get()) startNextFrameRequest()
         }
         pendingFrameRequest = request
-        handler.postDelayed(request, 20L)
+        handler.postDelayed(request, if (exact) 20L else 16L)
     }
 
     fun findRangeAt(positionMs: Long): Int {
@@ -281,11 +293,11 @@ fun showClipEditorDialog(
         history.addLast(EditorSnapshot(ranges.toList(), coverPositionMs))
     }
 
-    fun seekPreview(positionMs: Long) {
+    fun seekPreview(positionMs: Long, exact: Boolean = true) {
         currentMs = positionMs.coerceIn(0L, durationMs)
         selectedIndex = findRangeAt(currentMs)
         // 编辑时只抽静帧，避免删除、拖动和随后点播放提交相互覆盖的 seek。
-        requestStillFrame(currentMs)
+        requestStillFrame(currentMs, exact)
     }
 
     fun hasUnsavedChanges(): Boolean =
@@ -395,9 +407,9 @@ fun showClipEditorDialog(
     btnFwdSmall.setOnClickListener { nudgeBy(200L) }
     btnFwd1s.setOnClickListener { nudgeBy(1000L) }
 
-    timeline.onPositionChanged = { position ->
+    timeline.onPositionChanged = { position, dragging ->
         pauseIfPlaying()
-        seekPreview(position)
+        seekPreview(position, exact = !dragging)
         refreshUi()
     }
 
@@ -654,7 +666,7 @@ class SegmentTimelineView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : View(context, attrs) {
-    var onPositionChanged: ((Long) -> Unit)? = null
+    var onPositionChanged: ((Long, Boolean) -> Unit)? = null
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val coverPath = Path()
@@ -789,16 +801,17 @@ class SegmentTimelineView @JvmOverloads constructor(
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                updatePosition(event.x)
+                updatePosition(event.x, dragging = true)
                 true
             }
             MotionEvent.ACTION_UP -> {
-                updatePosition(event.x)
+                updatePosition(event.x, dragging = false)
                 parent?.requestDisallowInterceptTouchEvent(false)
                 performClick()
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
+                updatePosition(event.x, dragging = false)
                 parent?.requestDisallowInterceptTouchEvent(false)
                 true
             }
@@ -811,8 +824,8 @@ class SegmentTimelineView @JvmOverloads constructor(
         return true
     }
 
-    private fun updatePosition(x: Float) {
+    private fun updatePosition(x: Float, dragging: Boolean) {
         val fraction = ((x - inset).toDouble() / trackWidth).coerceIn(0.0, 1.0)
-        onPositionChanged?.invoke((fraction * durationMs).roundToLong())
+        onPositionChanged?.invoke((fraction * durationMs).roundToLong(), dragging)
     }
 }
