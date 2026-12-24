@@ -179,6 +179,35 @@
     <string name="settings_lang_desc">Defaults to Chinese. Changes take effect immediately.</string>
     <string name="settings_lang_zh">中文</string>
     <string name="settings_lang_en">English</string>
+    <string name="settings_update_section">App updates</string>
+    <string name="settings_auto_update_title">Check for updates on launch</string>
+    <string name="settings_auto_update_desc">Checks at most once a day and notifies when a new version is available.</string>
+    <string name="settings_check_update_btn">Check for updates</string>
+    <string name="settings_checking_update_btn">Checking for updates…</string>
+
+    <!-- In-app updates -->
+    <string name="update_available_title">Update available: v%1$s</string>
+    <string name="update_version_compare">Current v%1$s → Latest v%2$s</string>
+    <string name="update_debug_note">Note: This is a test build. Installing the release APK installs alongside it.</string>
+    <string name="update_action_now">Update now</string>
+    <string name="update_action_later">Later</string>
+    <string name="update_action_skip">Skip version</string>
+    <string name="update_action_retry">Retry</string>
+    <string name="update_action_browser">Open in browser</string>
+    <string name="update_latest_toast">You are up to date (v%1$s)</string>
+    <string name="update_check_failed_title">Update check failed</string>
+    <string name="update_check_failed_msg">Could not reach the update server. Check your connection and try again, or open the releases page in a browser.</string>
+    <string name="update_downloading_title">Downloading v%1$s</string>
+    <string name="update_downloading_prepare">Connecting to download server…</string>
+    <string name="update_downloading_progress">Downloaded %1$s / %2$s (%3$d%%)</string>
+    <string name="update_downloading_unknown_total">Downloaded %1$s…</string>
+    <string name="update_download_failed_title">Download failed</string>
+    <string name="update_download_failed_msg">The download was interrupted. You can retry or download the APK in a browser.</string>
+    <string name="update_install_perm_title">Allow installing updates</string>
+    <string name="update_install_perm_msg">Allow this app to install unknown apps in system settings, then return to continue installing the update.</string>
+    <string name="update_install_perm_go">Open settings</string>
+    <string name="update_install_failed">Could not open the system installer</string>
+    <string name="update_no_browser">No browser app found</string>
 
     <!-- Clip editor dialog -->
     <string name="clip_title">Trim: %1$s</string>

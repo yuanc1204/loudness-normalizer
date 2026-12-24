@@ -138,6 +138,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private lateinit var settingsPanel: SettingsPanel
+    private lateinit var updateController: UpdateController
     private val viewModel by lazy { ViewModelProvider(this)[MainViewModel::class.java] }
     private val picked: MutableList<PickedFile> get() = viewModel.picked
 
@@ -201,6 +202,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    private val requestInstallPackages =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (::updateController.isInitialized) {
+                updateController.onInstallPermissionResult()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -227,11 +235,23 @@ class MainActivity : AppCompatActivity() {
             processScrollY = 0,
             settingsScrollY = 0,
         )
+        updateController = UpdateController(
+            activity = this,
+            uiContextProvider = { uiContext },
+            onCheckingStateChanged = { checking ->
+                if (::settingsPanel.isInitialized) settingsPanel.setCheckingUpdate(checking)
+            },
+            onRequestInstallPermission = { intent ->
+                requestInstallPackages.launch(intent)
+            },
+        )
         bindContentView(initialSnapshot)
 
         observeProcessingState()
         if (savedInstanceState == null) {
             handleShareIntent(intent)
+            updateController.cleanupCacheAsync()
+            updateController.checkForUpdates(manual = false)
         }
     }
 
@@ -349,9 +369,13 @@ class MainActivity : AppCompatActivity() {
         logSection = findViewById(R.id.logSection)
         tvLog = findViewById(R.id.tvLog)
 
-        settingsPanel.bind(tabSettings, ::rebuildUiForLocaleChange) {
-            chooseFolder.launch(null)
-        }
+        settingsPanel.bind(
+            root = tabSettings,
+            onLanguageChanged = ::rebuildUiForLocaleChange,
+            onChooseFolder = { chooseFolder.launch(null) },
+            onCheckUpdate = { updateController.checkForUpdates(manual = true) },
+        )
+        settingsPanel.setCheckingUpdate(updateController.isChecking())
 
         val toggleLog = findViewById<TextView>(R.id.toggleLog)
         toggleLog.setOnClickListener { view ->
@@ -502,6 +526,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         stopDialog?.dismiss()
+        if (::updateController.isInitialized) updateController.dismiss()
         pendingUndoFile?.let { file ->
             if (picked.indexOf(file) < 0) file.thumbnail?.recycle()
         }

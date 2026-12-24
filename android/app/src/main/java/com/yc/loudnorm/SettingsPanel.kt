@@ -31,6 +31,8 @@ class SettingsPanel(private val context: Context) {
     private lateinit var btnBackgroundSpeed: Button
     private lateinit var swProgressIsland: MaterialSwitch
     private lateinit var langToggle: MaterialButtonToggleGroup
+    private lateinit var swAutoUpdate: MaterialSwitch
+    private lateinit var btnCheckUpdate: Button
 
     companion object {
         const val KEY_PARALLEL_JOBS = "parallel_jobs"
@@ -39,7 +41,12 @@ class SettingsPanel(private val context: Context) {
         const val MAX_PARALLEL_JOBS = 8
     }
 
-    fun bind(root: View, onLanguageChanged: () -> Unit, onChooseFolder: () -> Unit) {
+    fun bind(
+        root: View,
+        onLanguageChanged: () -> Unit,
+        onChooseFolder: () -> Unit,
+        onCheckUpdate: () -> Unit,
+    ) {
         tvSaveLocation = root.findViewById(R.id.tvSaveLocation)
         tvHideVideosTitle = root.findViewById(R.id.tvHideVideosTitle)
         swHideVideos = root.findViewById(R.id.swHideVideos)
@@ -49,6 +56,8 @@ class SettingsPanel(private val context: Context) {
         btnBackgroundSpeed = root.findViewById(R.id.btnBackgroundSpeed)
         swProgressIsland = root.findViewById(R.id.swProgressIsland)
         langToggle = root.findViewById(R.id.langToggle)
+        swAutoUpdate = root.findViewById(R.id.swAutoUpdate)
+        btnCheckUpdate = root.findViewById(R.id.btnCheckUpdate)
 
         swProgressIsland.setOnClickListener {
             settings.edit().putBoolean("live_progress", swProgressIsland.isChecked).apply()
@@ -95,8 +104,22 @@ class SettingsPanel(private val context: Context) {
             }
         }
 
+        swAutoUpdate.isChecked = AppUpdater.isAutoCheckEnabled(context)
+        swAutoUpdate.setOnCheckedChangeListener { _, checked ->
+            AppUpdater.setAutoCheckEnabled(context, checked)
+        }
+        btnCheckUpdate.setOnClickListener { onCheckUpdate() }
+
         root.findViewById<TextView>(R.id.tvAppVersion).text = versionLabel()
         refresh()
+    }
+
+    fun setCheckingUpdate(checking: Boolean) {
+        if (!::btnCheckUpdate.isInitialized) return
+        btnCheckUpdate.isEnabled = !checking
+        btnCheckUpdate.text = context.getString(
+            if (checking) R.string.settings_checking_update_btn else R.string.settings_check_update_btn
+        )
     }
 
     fun onFolderPicked(uri: Uri) {
@@ -117,6 +140,7 @@ class SettingsPanel(private val context: Context) {
         updateParallelJobsUi(currentParallelJobs())
         updateBackgroundSpeedButton()
         swProgressIsland.isChecked = settings.getBoolean("live_progress", true)
+        swAutoUpdate.isChecked = AppUpdater.isAutoCheckEnabled(context)
     }
 
     private fun currentParallelJobs(): Int =
