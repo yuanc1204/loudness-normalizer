@@ -7,6 +7,7 @@ A local loudness-normalization tool for videos and voice recordings, available a
 ## Download for Android
 
 Open the [latest release](https://github.com/yuanc1204/loudness-normalizer/releases/latest), download the APK, and install it.
+Requires Android 10 or later on an ARM device (arm64-v8a or armeabi-v7a).
 If Android blocks the installation, follow the system prompt to allow your browser or file manager to install unknown apps.
 
 ## Features
@@ -19,7 +20,7 @@ If Android blocks the installation, follow the system prompt to allow your brows
 - Rename generated video or audio outputs via the edit button on each row
 - Track each output separately and review before-and-after loudness, the percentage of audio pitch-shifted, processing time, and save location
 - Play or share each finished output immediately, or share all at the end. Cancelling keeps completed outputs so you can retry just the remaining files
-- Bottom navigation bar with **Process** and **Settings** tabs, customizable parallel job count (default 3, range 1–8), custom output folder support, and Chinese / English language switching (default Chinese)
+- **Process** and **Settings** tabs, customizable parallel job count (default 3, range 1–8), and a custom output folder. The app follows the system language by default, with manual Chinese and English options
 - Export audio as M4A while preserving the source bitrate where possible to avoid unnecessary file-size growth
 - Background processing, live status-bar progress notifications, cancellation, incomplete-file cleanup, and Day/Night theming
 
@@ -46,8 +47,9 @@ Output locations and settings (bottom-right **Settings** tab):
 - Audio: `Music/响度均衡`
 - Optionally choose a custom folder, or store videos in the hidden folder `Movies/.响度均衡` on Android 11+
 - Customize parallel worker count (default `3`, range `1–8`; fixed to `1` when gentle pitch reduction is enabled)
+- Check for, download, and install new versions under **App updates**
 
-For more details, see [安卓使用说明.txt](安卓使用说明.txt).
+For more details, see the [Android user guide (Chinese)](安卓使用说明.txt).
 
 ### Build for development
 
@@ -57,7 +59,7 @@ Requirements: JDK 17/21 and Android SDK 34. Run from the `android` directory:
 .\gradlew.bat assembleDebug --no-daemon
 ```
 
-Debug builds use a separate package ID (`com.yc.loudnorm.media.debug`) and app label (`响度均衡 Test`) so they can be installed alongside the release app. The debug APK is generated at:
+Debug builds use a separate package ID (`com.yc.loudnorm.media.debug`) and a **Test** suffix in the app name, so they can be installed alongside the release app. The debug APK is generated at:
 
 ```text
 android/app/build/outputs/apk/debug/app-debug.apk
