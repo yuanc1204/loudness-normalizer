@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Loudness Normalizer</string>
+
     <!-- Bottom navigation -->
     <string name="nav_process">Process</string>
     <string name="nav_settings">Settings</string>
@@ -172,7 +174,8 @@
     <string name="settings_live_desc">On Android 16 and supported systems, shows percentage in the status bar pill; otherwise uses a normal progress notification.</string>
     <string name="settings_live_btn">System live notification settings</string>
     <string name="settings_lang_section">Language</string>
-    <string name="settings_lang_desc">Defaults to Chinese. Changes take effect immediately.</string>
+    <string name="settings_lang_desc">Follows system language by default. Changes take effect immediately.</string>
+    <string name="settings_lang_system">System</string>
     <string name="settings_lang_zh">中文</string>
     <string name="settings_lang_en">English</string>
     <string name="settings_update_section">App updates</string>

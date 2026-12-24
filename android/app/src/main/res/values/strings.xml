@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">响度均衡</string>
+
     <!-- 底部导航 -->
     <string name="nav_process">处理</string>
     <string name="nav_settings">设置</string>
@@ -172,7 +174,8 @@
     <string name="settings_live_desc">Android 16 及支持实时通知的系统可在状态栏胶囊显示百分比；不支持时显示普通进度通知。</string>
     <string name="settings_live_btn">系统实时通知设置</string>
     <string name="settings_lang_section">语言 / Language</string>
-    <string name="settings_lang_desc">默认使用中文，切换后立即生效。</string>
+    <string name="settings_lang_desc">默认跟随系统语言，切换后立即生效。</string>
+    <string name="settings_lang_system">跟随系统</string>
     <string name="settings_lang_zh">中文</string>
     <string name="settings_lang_en">English</string>
     <string name="settings_update_section">应用更新</string>

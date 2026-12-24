@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -123,6 +124,7 @@ class MainActivity : AppCompatActivity() {
     private var lastRenderedState: ProcessingService.ProcessingState? = null
     private var stopDialog: androidx.appcompat.app.AlertDialog? = null
     private lateinit var uiContext: Context
+    private var appliedEnglish = false
 
     private data class UiSnapshot(
         val selectedTab: Int,
@@ -308,6 +310,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindContentView(snapshot: UiSnapshot) {
         uiContext = AppLocale.themed(this)
+        appliedEnglish = AppLocale.isEnglish(this)
         settingsPanel = SettingsPanel(uiContext)
         // 在旧界面仍可见时创建新视图，完成后一次替换，不降低窗口或内容透明度。
         val root = LayoutInflater.from(uiContext).inflate(
@@ -517,6 +520,20 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         settingsPanel.refresh()
+        if (AppLocale.getLanguage(this) == AppLocale.LANG_SYSTEM &&
+            AppLocale.isEnglish(this) != appliedEnglish
+        ) {
+            rebuildUiForLocaleChange()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (AppLocale.getLanguage(this) == AppLocale.LANG_SYSTEM &&
+            AppLocale.isEnglish(this) != appliedEnglish
+        ) {
+            rebuildUiForLocaleChange()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

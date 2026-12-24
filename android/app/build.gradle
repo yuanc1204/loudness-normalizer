@@ -19,7 +19,6 @@ android {
         targetSdk 34
         versionCode 85
         versionName "2.19.1"
-        manifestPlaceholders = [appLabel: "响度均衡"]
         ndk {
             // 只保留手机常见架构，控制 APK 体积
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -39,7 +38,6 @@ android {
         debug {
             applicationIdSuffix ".debug"
             versionNameSuffix "-test"
-            manifestPlaceholders = [appLabel: "响度均衡 Test"]
         }
         release {
             minifyEnabled true

@@ -90,10 +90,20 @@ class SettingsPanel(private val context: Context) {
         }
 
         // 先设置当前选中项再绑定监听，避免初始化时触发语言重建循环
-        langToggle.check(if (AppLocale.isEnglish(context)) R.id.btnLangEn else R.id.btnLangZh)
+        langToggle.check(
+            when (AppLocale.getLanguage(context)) {
+                AppLocale.LANG_ZH -> R.id.btnLangZh
+                AppLocale.LANG_EN -> R.id.btnLangEn
+                else -> R.id.btnLangSystem
+            }
+        )
         langToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
-            val target = if (checkedId == R.id.btnLangEn) AppLocale.LANG_EN else AppLocale.LANG_ZH
+            val target = when (checkedId) {
+                R.id.btnLangZh -> AppLocale.LANG_ZH
+                R.id.btnLangEn -> AppLocale.LANG_EN
+                else -> AppLocale.LANG_SYSTEM
+            }
             if (target != AppLocale.getLanguage(context)) {
                 AppLocale.setLanguage(context, target)
                 onLanguageChanged()
@@ -193,7 +203,7 @@ class SettingsPanel(private val context: Context) {
         } else {
             pm.getPackageInfo(context.packageName, 0)
         }
-        val appLabel = context.applicationInfo.loadLabel(pm)
+        val appLabel = context.getString(R.string.app_name)
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
         else info.versionCode.toLong()
         "$appLabel v${info.versionName} ($code)"
