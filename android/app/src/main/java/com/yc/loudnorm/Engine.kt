@@ -18,8 +18,8 @@ object Engine {
     const val TARGET_LRA = 7.0    // loudnorm 的响度范围参数（线性模式下只作下限用）
     const val TRUE_PEAK = -1.5    // 真峰值上限 dBTP
 
-    // 安全限幅器：只拦截分段增益后偶发的过载峰，不干预正常电平
-    const val SEG_SAFETY = "alimiter=limit=0.891:level=false"
+    // 安全限幅器：拦截分段+整体线性增益后偶发的过载峰，控制在 -1.5 dBFS 以内，不干预正常电平
+    const val SEG_SAFETY = "alimiter=limit=0.841:level=false"
 
     // 分段参数（与电脑版一致）
     const val SEG_MIN_LEN = 8.0
@@ -28,6 +28,8 @@ object Engine {
     const val SEG_RAMP = 1.0
     const val SEG_MAX_GAIN = 24.0
     const val SEG_MIN_GAIN = -12.0
+    const val FINAL_MAX_GAIN = 30.0
+    const val FINAL_MIN_GAIN = -18.0
 
     data class Pt(val t: Double, val m: Double, val s: Double, val tp: Double)
     data class Seg(val a: Double, val b: Double, val g: Double)
@@ -250,7 +252,29 @@ object Engine {
         return "asendcmd=f='$p',volume=volume=${lin(knots[0].second)}"
     }
 
-    /** 组装完整滤镜链：分段增益 → 安全限幅 → loudnorm（线性模式，恒定增益）。 */
+    /**
+     * 把整体线性响度偏移（target - measured_I）直接并入分段折线，
+     * 免去 loudnorm 内部的 192 kHz 全程升/降采样，同时避免其因峰值条件静默退回动态模式。
+     */
+    fun applyLinearOffset(
+        knots: List<Pair<Double, Double>>,
+        target: Double,
+        measured: Measured,
+    ): List<Pair<Double, Double>> {
+        val measuredI = measured.i.toDoubleOrNull() ?: return knots
+        if (measuredI <= -70.0) return knots
+        val offset = target - measuredI
+        return knots.map { (t, g) ->
+            t to (g + offset).coerceIn(FINAL_MIN_GAIN, FINAL_MAX_GAIN)
+        }
+    }
+
+    /** 组装线性均衡滤镜链：已含整体偏移的分段增益 → 安全限幅（→ 可选轻量 ebur128 统计成品响度）。 */
+    fun buildLinearFilter(vol: String, measureFinal: Boolean = true): String =
+        if (measureFinal) "$vol,$SEG_SAFETY,ebur128=peak=none:framelog=quiet"
+        else "$vol,$SEG_SAFETY"
+
+    /** 兼容保留：传统分段增益 → 安全限幅 → loudnorm 滤镜链。 */
     fun buildFilter(
         target: Double,
         vol: String,

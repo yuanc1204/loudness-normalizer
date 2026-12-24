@@ -8,6 +8,8 @@ data class LoudnessReading(val integrated: Double? = null, val range: Double? = 
     companion object {
         private val LOUDNORM_OUTPUT_I = Regex(""""output_i"\s*:\s*"([^"]+)"""")
         private val LOUDNORM_OUTPUT_LRA = Regex(""""output_lra"\s*:\s*"([^"]+)"""")
+        private val EBUR128_SUMMARY_I = Regex("""\bI:\s*(-?\d+(?:\.\d+)?)\s+LUFS\b""")
+        private val EBUR128_SUMMARY_LRA = Regex("""\bLRA:\s*(-?\d+(?:\.\d+)?)\s+LU\b""")
 
         fun read(lines: Sequence<String>): LoudnessReading {
             var integrated: Double? = null
@@ -30,6 +32,17 @@ data class LoudnessReading(val integrated: Double? = null, val range: Double? = 
                 ?.takeIf { it.isFinite() && it > -70.0 }
             val range = LOUDNORM_OUTPUT_LRA.findAll(text).lastOrNull()
                 ?.groupValues?.get(1)?.trim()?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 }
+            return LoudnessReading(integrated, range.takeIf { integrated != null })
+        }
+
+        /** 从 ebur128=peak=none:framelog=quiet 结尾的 Summary 日志解析成品响度与动态范围。 */
+        fun readEbur128Summary(text: String): LoudnessReading {
+            val integrated = EBUR128_SUMMARY_I.findAll(text).lastOrNull()
+                ?.groupValues?.get(1)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > -70.0 }
+            val range = EBUR128_SUMMARY_LRA.findAll(text).lastOrNull()
+                ?.groupValues?.get(1)?.toDoubleOrNull()
                 ?.takeIf { it.isFinite() && it >= 0.0 }
             return LoudnessReading(integrated, range.takeIf { integrated != null })
         }
@@ -91,6 +104,12 @@ internal class JobRecord(
 
     fun readFinalLoudnorm(logText: String): Double? {
         val reading = LoudnessReading.readLoudnormJson(logText)
+        report = report.copy(after = reading)
+        return reading.integrated
+    }
+
+    fun readFinalEbur128(logText: String): Double? {
+        val reading = LoudnessReading.readEbur128Summary(logText)
         report = report.copy(after = reading)
         return reading.integrated
     }

@@ -32,8 +32,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 TARGET_LRA = 7.0    # loudnorm 的响度范围参数（线性模式下只作下限用）
 TRUE_PEAK = -1.5    # 真峰值上限 dBTP
 
-# 安全限幅器：只拦截分段增益后偶发的过载峰（如小声段里突然的喊叫），不干预正常电平
-SEG_SAFETY = "alimiter=limit=0.891:level=false"
+# 安全限幅器：拦截分段+整体线性增益后偶发的过载峰，控制在 -1.5 dBFS 以内，不干预正常电平
+SEG_SAFETY = "alimiter=limit=0.841:level=false"
 
 # 分段参数
 SEG_MIN_LEN = 8.0       # 每段最短秒数
@@ -42,6 +42,8 @@ SEG_SUSTAIN = 2.0       # 偏离需要持续多少秒才确认分段
 SEG_RAMP = 1.0          # 段边界增益渐变时长（秒）
 SEG_MAX_GAIN = 24.0     # 单段最大提升 dB
 SEG_MIN_GAIN = -12.0    # 单段最大压低 dB
+FINAL_MAX_GAIN = 30.0   # 叠加整体线性偏移后的最大提升 dB
+FINAL_MIN_GAIN = -18.0  # 叠加整体线性偏移后的最大压低 dB
 
 
 def run(cmd, **kwargs):
@@ -254,15 +256,27 @@ def compute_measured(pts: list[tuple[float, float, float, float]],
     }
 
 
-def write_gain_cmds(segs: list[tuple[float, float, float]], cmd_path: Path) -> str:
-    """把分段增益写成 asendcmd 命令文件，返回对应的滤镜串。
+def apply_linear_offset(
+    knots: list[tuple[float, float]], target: float, measured: dict
+) -> list[tuple[float, float]]:
+    """把整片线性响度偏移直接并入分段折线，免去 loudnorm 内部 192 kHz 全程重采样。"""
+    measured_i = float(measured["input_i"])
+    if measured_i <= -70.0:
+        return knots
+    offset = target - measured_i
+    return [
+        (t, max(FINAL_MIN_GAIN, min(FINAL_MAX_GAIN, g + offset)))
+        for t, g in knots
+    ]
+
+
+def write_gain_cmds(knots: list[tuple[float, float]], cmd_path: Path) -> str:
+    """把增益折线写成 asendcmd 命令文件，返回对应的滤镜串。
 
     ffmpeg 表达式解析器有约 100 个运算符的硬上限，长视频段数多时表达式必炸；
     sendcmd 命令文件没有长度限制。段内增益恒定，边界处 SEG_RAMP 秒内
     每 0.05s 一步渐变（步长 ≤1.2dB，且边界都吸附在停顿处，听不出台阶）。
     """
-    knots = make_knots(segs)
-
     def lin(db: float) -> str:
         return f"{10 ** (db / 20):.6f}"
 
@@ -275,27 +289,18 @@ def write_gain_cmds(segs: list[tuple[float, float, float]], cmd_path: Path) -> s
             tt = t0 + (t1 - t0) * k / steps
             gg = g0 + (g1 - g0) * k / steps
             cmds.append(f"{tt:.3f} volume volume {lin(gg)};")
-    cmd_path.write_text("\n".join(cmds) or "0.01 volume volume 1.0;", encoding="ascii")
+    # 整段增益恒定时直接应用，避免占位命令把增益重置为 1.0
+    if not cmds:
+        return f"volume=volume={lin(knots[0][1])}"
+    cmd_path.write_text("\n".join(cmds), encoding="ascii")
     # Windows 路径的冒号会被滤镜参数解析器当分隔符，必须转义成 \:
     p = str(cmd_path).replace("\\", "/").replace(":", "\\:")
     return f"asendcmd=f='{p}',volume=volume={lin(knots[0][1])}"
 
 
-def build_filter(target: float, vol: str, measured: dict | None = None) -> str:
-    if measured:
-        # 第二遍强制线性（全程恒定增益）：动态模式的 loudnorm 会把说话间隙的底噪
-        # 重新抬响；逐段的调整已由分段增益完成，这里只负责整体响度
-        lra_target = max(TARGET_LRA, min(50.0, float(measured["input_lra"]) + 1))
-        loudnorm = (
-            f"loudnorm=I={target}:LRA={lra_target}:TP={TRUE_PEAK}:linear=true"
-            f":measured_I={measured['input_i']}"
-            f":measured_LRA={measured['input_lra']}"
-            f":measured_TP={measured['input_tp']}"
-            f":measured_thresh={measured['input_thresh']}"
-        )
-    else:
-        loudnorm = f"loudnorm=I={target}:LRA={TARGET_LRA}:TP={TRUE_PEAK}:print_format=json"
-    return ",".join((vol, SEG_SAFETY, loudnorm))
+def build_linear_filter(vol: str) -> str:
+    """线性均衡滤镜链：已叠加整体偏移的分段增益 → 安全限幅（-1.5 dBFS）。"""
+    return f"{vol},{SEG_SAFETY}"
 
 
 PRINT_LOCK = threading.Lock()
@@ -337,7 +342,6 @@ def process(path: Path, out_dir: Path, target: float, strength: float,
             lines.append("  失败：无法扫描响度时间线。")
             return False, "\n".join(lines)
         segs = make_segments(pts, target, strength)
-        vol = write_gain_cmds(segs, Path(td) / "gain.cmd")
         changed = [(a, b, g) for a, b, g in segs if abs(g) >= 0.5]
         lines.append(f"  共分 {len(segs)} 段，调整了 {len(changed)} 段：")
         row = []
@@ -349,8 +353,10 @@ def process(path: Path, out_dir: Path, target: float, strength: float,
         if row:
             lines.append("    " + "   ".join(row))
 
-        # 内存高性能推算响度参数，直接省去原本全长第二遍 FFmpeg 测量 pass
+        # 内存推算分段后整体响度，把整体偏移直接并入增益折线，免去 loudnorm 192 kHz 重采样
         measured = compute_measured(pts, segs)
+        knots = apply_linear_offset(make_knots(segs), target, measured)
+        vol = write_gain_cmds(knots, Path(td) / "gain.cmd")
         lines.append(f"  分段调整推算响度：{measured['input_i']} LUFS，波动范围：{measured['input_lra']} LU")
 
         out_path = claim_out_path(path, out_dir, claimed, name_lock)
@@ -363,7 +369,7 @@ def process(path: Path, out_dir: Path, target: float, strength: float,
                 "ffmpeg", "-hide_banner", "-y", "-i", str(path),
                 "-map", "0:v?", "-map", "0:a:0",
                 "-c:v", "copy",
-                "-af", build_filter(target, vol, measured),
+                "-af", build_linear_filter(vol),
                 "-ar", "48000",
                 "-c:a", "aac", "-b:a", "192k", "-aac_coder", "fast",
                 str(tmp_path),

@@ -97,6 +97,37 @@ class ProcessingReportTest {
         assertTrue(filter.endsWith(":print_format=json"))
     }
 
+    @Test fun appliesLinearOffsetAndReadsEbur128Summary() {
+        val baseKnots = Engine.makeKnots(listOf(Engine.Seg(0.0, 10.0, 4.0), Engine.Seg(10.0, 20.0, -2.0)))
+        val measured = Engine.Measured("-17.50", "3.20", "-4.00", "-27.50")
+        val shifted = Engine.applyLinearOffset(baseKnots, -16.0, measured)
+        assertEquals(5.5, shifted.first().second, 0.001)
+        assertEquals(-0.5, shifted.last().second, 0.001)
+
+        // 静音不叠加整体偏移
+        val silent = Engine.applyLinearOffset(baseKnots, -16.0, Engine.Measured("-70.00", "0.00", "-99.00", "-80.00"))
+        assertEquals(baseKnots, silent)
+
+        val linearFilter = Engine.buildLinearFilter("volume=volume=1.5", measureFinal = true)
+        assertEquals("volume=volume=1.5,alimiter=limit=0.841:level=false,ebur128=peak=none:framelog=quiet", linearFilter)
+
+        val summary = """
+            [Parsed_ebur128_2 @ 0x1] Summary:
+              Integrated loudness:
+                I:         -15.9 LUFS
+                Threshold: -25.9 LUFS
+              Loudness range:
+                LRA:         3.9 LU
+                Threshold: -35.9 LUFS
+                LRA low:   -18.0 LUFS
+                LRA high:  -14.1 LUFS
+        """.trimIndent()
+        val record = JobRecord(listOf("v"))
+        assertEquals(-15.9, record.readFinalEbur128(summary)!!, 0.001)
+        assertEquals(LoudnessReading(-15.9, 3.9), record.report.after)
+        assertEquals(LoudnessReading(), LoudnessReading.readEbur128Summary("I: -70.0 LUFS\nLRA: 0.0 LU"))
+    }
+
     @Test fun progressNeverRegressesOrShowsCompleteBeforePublication() {
         val a = JobProgress("A", emptyList()).advance(.64)
         val b = JobProgress("B", emptyList()).advance(.24)

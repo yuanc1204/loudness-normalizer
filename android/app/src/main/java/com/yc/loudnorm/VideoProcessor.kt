@@ -1009,7 +1009,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     }
 
     private fun renderTimelineVideo(
-        inputs: List<File>,
+        videoUris: List<Uri>,
+        inputProviders: List<() -> String>,
         rangesByInput: List<List<ClipRange>>,
         canvas: CanvasSpec,
         videoBitrate: Int,
@@ -1021,8 +1022,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     ): Boolean {
         preciseVideoEncodeLock.acquire()
         val media3Result = try {
-            fastVideoComposer.render(
-                inputs = inputs,
+            fastVideoComposer.renderUris(
+                inputs = videoUris,
                 rangesByInput = rangesByInput,
                 width = canvas.width,
                 height = canvas.height,
@@ -1040,10 +1041,10 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         logFn("  系统合成封装失败：${media3Result.error ?: "未知原因"}")
         logFn("  正在切换到兼容画面合成；分辨率和横竖屏会继续自动适配…")
         val compatible = runPreciseClip(
-            inputProviders = inputs.map { input -> ({ input.absolutePath }) },
+            inputProviders = inputProviders,
             rangesByInput = rangesByInput,
             // 此阶段只生成画面；音频仍在后续步骤统一均衡和封装。
-            audioByInput = List(inputs.size) { false },
+            audioByInput = List(inputProviders.size) { false },
             videoBitrate = videoBitrate,
             output = output,
             fastMode = fastMode,
@@ -1277,82 +1278,6 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         }
     }
 
-    private fun createTrimmedInput(
-        file: ProcessingInput,
-        fastMode: Boolean,
-        ui: JobUi,
-        onFraction: (Double) -> Unit,
-    ): File? {
-        val ranges = file.clipRanges ?: return file.coverPositionMs?.let {
-            createFastCoverInput(file, ui, onFraction)
-        }
-        val info = probeVideo(file.uri)
-        if (info == null) {
-            ui.log("  失败：无法识别视频编码参数，不能裁剪")
-            return null
-        }
-        val keptDurationMs = ranges.sumOf { it.durationMs }.coerceAtLeast(1L)
-        val coverLeadMs = if (file.coverPositionMs != null) VIDEO_COVER_LEAD_MS else 0L
-        val totalDurationMs = keptDurationMs + coverLeadMs
-        val canvas = canvasFor(info)
-        val video = File(cacheDir, "trim_video_${System.nanoTime()}.mp4")
-        val output = File(cacheDir, "trim_${System.nanoTime()}.mp4")
-        var completed = false
-        try {
-            ui.stage(ProcessingPhase.COMPOSE, "快速裁剪：系统硬件合成画面…")
-            preciseVideoEncodeLock.acquire()
-            val rendered = try {
-                fastVideoComposer.renderUris(
-                    inputs = listOf(file.uri),
-                    rangesByInput = listOf(ranges),
-                    width = canvas.width,
-                    height = canvas.height,
-                    videoBitrate = info.bitrate,
-                    coverPositionMs = file.coverPositionMs,
-                    output = video,
-                    isCancelled = cancelRequested::get,
-                    onProgress = { fraction -> onFraction(0.9 * fraction) },
-                )
-            } finally {
-                preciseVideoEncodeLock.release()
-            }
-            throwIfCancelled()
-            if (!rendered.success) {
-                ui.log("  失败：系统硬件裁剪不可用：${rendered.error ?: "未知原因"}")
-                return null
-            }
-
-            ui.log(appContext.getString(R.string.detail_trim, canvas.width, canvas.height))
-            ui.stage(ProcessingPhase.COMPOSE, "快速裁剪：写入音频并封装…")
-            val mux = runFinalTimelineMux(
-                video = video,
-                inputProviders = listOf {
-                    FFmpegKitConfig.getSafParameterForRead(appContext, file.uri)
-                },
-                rangesByInput = listOf(ranges),
-                audioByInput = listOf(info.audioMime != null),
-                audioPostFilter = null,
-                output = output,
-                fastMode = fastMode,
-                onTimeMs = { ms ->
-                    onFraction(0.9 + 0.1 * (ms / totalDurationMs).coerceIn(0.0, 1.0))
-                },
-                prependSilenceMs = coverLeadMs,
-            )
-            if (!ReturnCode.isSuccess(mux.returnCode) || !output.exists()) {
-                ui.log("  失败：裁剪后的音视频封装出错：")
-                ui.log("  " + mux.getAllLogsAsString(2000).lines().takeLast(6).joinToString("\n  "))
-                return null
-            }
-            onFraction(1.0)
-            completed = true
-            return output
-        } finally {
-            video.delete()
-            if (!completed) output.delete()
-        }
-    }
-
     /**
      * 把源视频中离选择位置最近的关键帧复制到轨道开头，其余音视频样本原样搬运。
      * 不解码、不重编码画面；首个视频样本与原音频之间留出极短间隔作为相册封面。
@@ -1556,7 +1481,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         }
     }
 
-    private fun repairOne(file: ProcessingInput, fastMode: Boolean, ui: JobUi): Boolean {
+    private suspend fun repairOne(file: ProcessingInput, fastMode: Boolean, ui: JobUi): Boolean {
         val duration = effectiveDurationMs(file).coerceAtLeast(1L)
         val base = file.name.substringBeforeLast('.')
         if (file.clipRanges == null && file.coverPositionMs == null) {
@@ -1596,14 +1521,33 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             }
         }
 
-        val trimmed = createTrimmedInput(file, fastMode, ui) { fraction -> ui.progress(0.8 * fraction) }
-            ?: return false
-        return try {
-            val saveUi = ui.withProgress { fraction -> ui.progress(0.8 + 0.2 * fraction) }
-            savePreparedVideo(trimmed, "${base}_修复.mp4", duration, saveUi)
-        } finally {
-            trimmed.delete()
+        val info = probeVideo(file.uri)
+        if (info == null) {
+            ui.log("  失败：无法识别视频编码参数，不能裁剪")
+            return false
         }
+        val coverLeadMs = if (file.coverPositionMs != null) VIDEO_COVER_LEAD_MS else 0L
+        ui.plan(buildList {
+            add(ProcessingPhase.PREPARE)
+            add(ProcessingPhase.RENDER)
+            if (info.audioMime != null) add(ProcessingPhase.EXPORT)
+            add(ProcessingPhase.SAVE)
+        })
+        return processRenderedTimeline(
+            videoUris = listOf(file.uri),
+            inputProviders = listOf { FFmpegKitConfig.getSafParameterForRead(appContext, file.uri) },
+            files = listOf(file),
+            infos = listOf(info),
+            canvas = canvasFor(info),
+            outBase = "${base}_修复",
+            repair = true,
+            target = -16.0,
+            strength = 0.85,
+            fastMode = fastMode,
+            totalDuration = (duration + coverLeadMs).coerceAtLeast(1L).toDouble(),
+            copyWeight = 0.0,
+            ui = ui,
+        )
     }
 
     private fun runConcat(
@@ -1762,7 +1706,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
      * 编辑器式导出：音频分析与硬件画面合成并行，画面只编码一次，随后仅编码音频并封装。
      */
     private suspend fun processRenderedTimeline(
-        tempCopies: List<File>,
+        videoUris: List<Uri>,
+        inputProviders: List<() -> String>,
         files: List<ProcessingInput>,
         infos: List<VidInfo>,
         canvas: CanvasSpec,
@@ -1782,13 +1727,15 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         val videoBitrate = timelineVideoBitrate(infos, rangesByInput, canvas)
         val hasAudio = audioByInput.any { it }
         if (!repair && !hasAudio) {
-            ui.log("  失败：这些视频都没有音轨，无法进行响度均衡")
+            ui.log(
+                if (files.size == 1) "  失败：无法读取音频（文件可能没有声音轨）"
+                else "  失败：这些视频都没有音轨，无法进行响度均衡"
+            )
             return@coroutineScope false
         }
 
         val video = File(cacheDir, "timeline_video_${System.nanoTime()}.mp4")
         val finalOutput = File(cacheDir, "timeline_final_${System.nanoTime()}.mp4")
-        val inputProviders = tempCopies.map { file -> ({ file.absolutePath }) }
         val prepWeight = if (repair) 0.75 else 0.70
         val renderShare = when {
             repair -> 1.0
@@ -1812,10 +1759,15 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 gentlePitch -> "合成画面、柔和降调并扫描响度…"
                 else -> "快速导出：并行分析音频与合成画面…"
             })
-            ui.log(appContext.getString(R.string.detail_concat, canvas.width, canvas.height, videoBitrate / 1_000_000.0))
+            if (files.size == 1) {
+                ui.log(appContext.getString(R.string.detail_trim, canvas.width, canvas.height))
+            } else {
+                ui.log(appContext.getString(R.string.detail_concat, canvas.width, canvas.height, videoBitrate / 1_000_000.0))
+            }
             val renderTask = async {
                 renderTimelineVideo(
-                    inputs = tempCopies,
+                    videoUris = videoUris,
+                    inputProviders = inputProviders,
                     rangesByInput = rangesByInput,
                     canvas = canvas,
                     videoBitrate = videoBitrate,
@@ -1890,12 +1842,13 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     return@coroutineScope false
                 }
                 val segments = Engine.makeSegments(points, target, strength)
-                val knots = Engine.makeKnots(segments)
-                commandFile = File(cacheDir, "gain_join_${System.nanoTime()}.cmd")
-                val volume = Engine.writeGainCmds(knots, commandFile)
+                val baseKnots = Engine.makeKnots(segments)
                 recordSegments(ui, segments)
-                val measured = Engine.computeMeasured(points, knots)
-                audioFilter = Engine.buildFilter(target, volume, measured, printJson = true)
+                val measured = Engine.computeMeasured(points, baseKnots)
+                val finalKnots = Engine.applyLinearOffset(baseKnots, target, measured)
+                commandFile = File(cacheDir, "gain_join_${System.nanoTime()}.cmd")
+                val volume = Engine.writeGainCmds(finalKnots, commandFile)
+                audioFilter = Engine.buildLinearFilter(volume, measureFinal = true)
             }
 
             try {
@@ -1903,7 +1856,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     if (repair) "一次封装音频并保存…"
                     else "一次导出：均衡音频并封装…"
                 )
-                val loudnormLog = StringBuilder()
+                val summaryLog = StringBuilder()
                 val session = runFinalTimelineMux(
                     video = video,
                     inputProviders = inputProviders,
@@ -1915,8 +1868,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     fastMode = fastMode,
                     prependSilenceMs = coverLeadMs,
                     onLogLine = if (repair) null else { line ->
-                        if (line.contains("output_i") || line.contains("output_lra")) {
-                            synchronized(loudnormLog) { loudnormLog.appendLine(line) }
+                        if (line.contains("LUFS") || line.contains(" LU")) {
+                            synchronized(summaryLog) { summaryLog.appendLine(line) }
                         }
                     },
                     onTimeMs = { ms ->
@@ -1935,8 +1888,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     return@coroutineScope false
                 }
 
-                val loudnormSummary = if (repair) "" else {
-                    synchronized(loudnormLog) { loudnormLog.toString() }
+                val eburSummary = if (repair) "" else {
+                    synchronized(summaryLog) { summaryLog.toString() }
                         .ifBlank { session.getAllLogsAsString(2000) }
                 }
                 val base = cleanOutputBase("$outBase.mp4")
@@ -1947,7 +1900,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                     ui = ui,
                     finalName = if (repair) null else {
                         {
-                            ui.record.readFinalLoudnorm(loudnormSummary)?.let {
+                            ui.record.readFinalEbur128(eburSummary)?.let {
                                 String.format(java.util.Locale.US, "%s_%.2fLUFS.mp4", base, it)
                             } ?: "${base}_响度未知.mp4"
                         }
@@ -2010,7 +1963,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             ui.plan(buildList {
                 add(ProcessingPhase.PREPARE)
                 if (hasCustomCover && !needsRender) add(ProcessingPhase.COMPOSE)
-                if (needsRender) add(ProcessingPhase.RENDER) else add(ProcessingPhase.JOIN)
+                if (needsRender) add(ProcessingPhase.RENDER)
+                else if (repair) add(ProcessingPhase.JOIN)
                 if (gentlePitch && !needsRender) add(ProcessingPhase.PITCH)
                 if (!repair && !needsRender) add(ProcessingPhase.SCAN)
                 if (!repair || (needsRender && resolvedInfos.any { it.audioMime != null })) add(ProcessingPhase.EXPORT)
@@ -2061,7 +2015,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
 
             if (needsRender) {
                 return processRenderedTimeline(
-                    tempCopies = tempCopies,
+                    videoUris = tempCopies.map(Uri::fromFile),
+                    inputProviders = tempCopies.map { file -> ({ file.absolutePath }) },
                     files = files,
                     infos = resolvedInfos,
                     canvas = canvas ?: canvasFor(reference),
@@ -2077,8 +2032,8 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             }
 
             listFile.writeText(tempCopies.joinToString("") { "file '${it.absolutePath}'\n" })
-            ui.stage(ProcessingPhase.JOIN, "拼接中…")
             if (repair) {
+                ui.stage(ProcessingPhase.JOIN, "拼接中…")
                 return encodeToGallery("$outBase.mp4", ui) { output ->
                     runConcat(listFile.absolutePath, output) { ms ->
                         ui.progress(copyWeight + (1.0 - copyWeight) * ms / totalDuration)
@@ -2086,35 +2041,27 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
                 }
             }
 
-            val merged = File(cacheDir, "merged_$stamp.mp4")
-            try {
-                val session = runConcat(listFile.absolutePath, merged.absolutePath) { ms ->
-                    ui.progress(copyWeight + 0.15 * ms / totalDuration)
-                }
-                if (!ReturnCode.isSuccess(session.returnCode)) {
-                    ui.log("  失败：拼接出错：")
-                    ui.log("  " + session.getAllLogsAsString(2000).lines().takeLast(6).joinToString("\n  "))
-                    return false
-                }
-                tempCopies.forEach { it.delete() }
-                val processedBase = copyWeight + 0.15
-                val subUi = ui.withProgress { fraction ->
-                    ui.progress(processedBase + (1.0 - processedBase) * fraction)
-                }
-                return processInput(
-                    { merged.absolutePath }, "$outBase.mp4", totalDuration.toLong(),
-                    target, strength, fastMode, subUi,
-                )
-            } finally {
-                merged.delete()
+            // 直接用 concat demuxer 扫描与导出，省去整份中间 merged.mp4 的读写与峰值存储
+            val subUi = ui.withProgress { fraction ->
+                ui.progress(copyWeight + (1.0 - copyWeight) * fraction)
             }
+            return processInput(
+                inputArgs = { listOf("-f", "concat", "-safe", "0", "-i", listFile.absolutePath) },
+                name = "$outBase.mp4",
+                durationMs = totalDuration.toLong(),
+                target = target,
+                strength = strength,
+                fastMode = fastMode,
+                ui = subUi,
+                extraMuxArgs = listOf("-avoid_negative_ts", "make_zero"),
+            )
         } finally {
             listFile.delete()
             tempCopies.forEach { it.delete() }
         }
     }
 
-    private fun processOne(
+    private suspend fun processOne(
         file: ProcessingInput,
         target: Double,
         strength: Double,
@@ -2123,43 +2070,68 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     ): Boolean {
         if (file.clipRanges == null && file.coverPositionMs == null) {
             return processInput(
-                { FFmpegKitConfig.getSafParameterForRead(appContext, file.uri) },
-                file.name,
-                sourceDurationMs(file),
-                target,
-                strength,
-                fastMode,
-                ui,
+                inputArgs = { listOf("-i", FFmpegKitConfig.getSafParameterForRead(appContext, file.uri)) },
+                name = file.name,
+                durationMs = sourceDurationMs(file),
+                target = target,
+                strength = strength,
+                fastMode = fastMode,
+                ui = ui,
+            )
+        }
+
+        if (file.clipRanges != null) {
+            val info = probeVideo(file.uri)
+            if (info == null) {
+                ui.log("  失败：无法识别视频编码参数，不能裁剪")
+                return false
+            }
+            val coverLeadMs = if (file.coverPositionMs != null) VIDEO_COVER_LEAD_MS else 0L
+            val totalDuration = (effectiveDurationMs(file) + coverLeadMs).coerceAtLeast(1L).toDouble()
+            ui.plan(listOf(
+                ProcessingPhase.PREPARE,
+                ProcessingPhase.RENDER,
+                ProcessingPhase.EXPORT,
+                ProcessingPhase.SAVE,
+            ))
+            // 单视频裁剪直接复用并行管线（硬件画面渲染 ∥ 音频分析 → 单次封装），免去中间 MP4 与二次 AAC 编解码
+            return processRenderedTimeline(
+                videoUris = listOf(file.uri),
+                inputProviders = listOf { FFmpegKitConfig.getSafParameterForRead(appContext, file.uri) },
+                files = listOf(file),
+                infos = listOf(info),
+                canvas = canvasFor(info),
+                outBase = file.name.substringBeforeLast('.'),
+                repair = false,
+                target = target,
+                strength = strength,
+                fastMode = fastMode,
+                totalDuration = totalDuration,
+                copyWeight = 0.0,
+                ui = ui,
             )
         }
 
         val trimWeight = 0.35
-        val trimmed = if (file.clipRanges == null && file.coverPositionMs != null) {
-            ui.stage(ProcessingPhase.COMPOSE, "写入封面…")
-            createFastCoverInput(file, ui) { fraction ->
-                ui.progress(trimWeight * fraction)
-            }
-        } else {
-            createTrimmedInput(file, fastMode, ui) { fraction ->
-                ui.progress(trimWeight * fraction)
-            }
+        ui.stage(ProcessingPhase.COMPOSE, "写入封面…")
+        val covered = createFastCoverInput(file, ui) { fraction ->
+            ui.progress(trimWeight * fraction)
         } ?: return false
         return try {
             val subUi = ui.withProgress { fraction ->
                 ui.progress(trimWeight + (1.0 - trimWeight) * fraction)
             }
             processInput(
-                { trimmed.absolutePath },
-                file.name,
-                effectiveDurationMs(file) +
-                    if (file.coverPositionMs != null) VIDEO_COVER_LEAD_MS else 0L,
-                target,
-                strength,
-                fastMode,
-                subUi,
+                inputArgs = { listOf("-i", covered.absolutePath) },
+                name = file.name,
+                durationMs = effectiveDurationMs(file) + VIDEO_COVER_LEAD_MS,
+                target = target,
+                strength = strength,
+                fastMode = fastMode,
+                ui = subUi,
             )
         } finally {
-            trimmed.delete()
+            covered.delete()
         }
     }
 
@@ -2173,7 +2145,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         val (bitrate, sampleRate) = sourceAudioParams(file)
         ui.log(appContext.getString(R.string.detail_audio_bitrate, bitrate / 1000))
         return processInput(
-            input = { FFmpegKitConfig.getSafParameterForRead(appContext, file.uri) },
+            inputArgs = { listOf("-i", FFmpegKitConfig.getSafParameterForRead(appContext, file.uri)) },
             name = file.name,
             durationMs = sourceDurationMs(file),
             target = target,
@@ -2242,7 +2214,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     }
 
     private fun processInput(
-        input: () -> String,
+        inputArgs: () -> List<String>,
         name: String,
         durationMs: Long,
         target: Double,
@@ -2252,6 +2224,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         isAudio: Boolean = false,
         audioBitrate: Int = 192_000,
         audioSampleRate: Int = 48_000,
+        extraMuxArgs: List<String> = emptyList(),
     ): Boolean {
         val duration = durationMs.coerceAtLeast(1L).toDouble()
         val pcm = if (gentlePitch) File.createTempFile("pitch_", ".pcm", cacheDir) else null
@@ -2259,15 +2232,15 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
             val remaining = if (pcm == null) ui else {
                 ui.stage(ProcessingPhase.PITCH, appContext.getString(R.string.proc_pitching))
                 // 补齐原音轨相对画面的起始延迟，裸 PCM 本身不携带时间戳。
-                val pitchSummary = preparePitch(pcm, listOf(
-                    "-i", input(), "-map", "0:a:0", "-af", "aresample=44100:async=1:first_pts=0",
+                val pitchSummary = preparePitch(pcm, inputArgs() + listOf(
+                    "-map", "0:a:0", "-af", "aresample=44100:async=1:first_pts=0",
                 ), duration) { ui.progress(.55 * it) }
                 recordPitch(ui, pitchSummary)
                 ui.withProgress { ui.progress(.55 + .45 * it) }
             }
             return normalizeInput(
-                input, pcm, name, duration, target, strength, fastMode, remaining,
-                isAudio, audioBitrate, audioSampleRate,
+                inputArgs, pcm, name, duration, target, strength, fastMode, remaining,
+                isAudio, audioBitrate, audioSampleRate, extraMuxArgs,
             )
         } finally {
             pcm?.delete()
@@ -2302,7 +2275,7 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
     }
 
     private fun normalizeInput(
-        input: () -> String,
+        inputArgs: () -> List<String>,
         pcm: File?,
         name: String,
         duration: Double,
@@ -2313,9 +2286,10 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         isAudio: Boolean,
         audioBitrate: Int,
         audioSampleRate: Int = 48_000,
+        extraMuxArgs: List<String> = emptyList(),
     ): Boolean {
         ui.stage(ProcessingPhase.SCAN, appContext.getString(R.string.proc_scanning_stage))
-        val points = scanAudio(ui.record, pcm?.let(::pcmInput) ?: listOf("-i", input()), duration) {
+        val points = scanAudio(ui.record, pcm?.let(::pcmInput) ?: inputArgs(), duration) {
             ui.progress(.2 * it)
         }
         if (points.isEmpty()) {
@@ -2324,50 +2298,51 @@ class VideoProcessor(context: Context, private val callbacks: ProcessingCallback
         }
 
         val segments = Engine.makeSegments(points, target, strength)
-        val knots = Engine.makeKnots(segments)
-        val commandFile = File(cacheDir, "gain_${System.nanoTime()}.cmd")
-        val volume = Engine.writeGainCmds(knots, commandFile)
+        val baseKnots = Engine.makeKnots(segments)
         recordSegments(ui, segments)
-        val measured = Engine.computeMeasured(points, knots)
+        val measured = Engine.computeMeasured(points, baseKnots)
+        val finalKnots = Engine.applyLinearOffset(baseKnots, target, measured)
+        val commandFile = File(cacheDir, "gain_${System.nanoTime()}.cmd")
+        val volume = Engine.writeGainCmds(finalKnots, commandFile)
 
         try {
             ui.stage(ProcessingPhase.EXPORT, appContext.getString(R.string.proc_exporting))
-            val filter = Engine.buildFilter(target, volume, measured, printJson = true)
+            val filter = Engine.buildLinearFilter(volume, measureFinal = true)
             val base = cleanOutputBase(name)
             val extension = if (isAudio) "m4a" else "mp4"
             val targetSampleRate = if (pcm != null) 44_100 else audioSampleRate
-            var lastLoudnormSummary = ""
+            var lastEburSummary = ""
             return encodeToGallery(
                 outName = "${base}_处理中.$extension",
                 ui = ui,
                 isAudio = isAudio,
                 finalName = {
-                    ui.record.readFinalLoudnorm(lastLoudnormSummary)?.let {
+                    ui.record.readFinalEbur128(lastEburSummary)?.let {
                         String.format(java.util.Locale.US, "%s_%.2fLUFS.%s", base, it, extension)
                     } ?: "${base}_响度未知.$extension"
                 },
             ) { output ->
                 val args = arrayListOf("-hide_banner", "-y")
-                if (pcm == null || !isAudio) args.addAll(listOf("-i", input()))
+                if (pcm == null || !isAudio) args.addAll(inputArgs())
                 if (pcm != null) args.addAll(pcmInput(pcm))
                 val audioIndex = if (pcm != null && !isAudio) 1 else 0
                 args.addAll(listOf("-map", "$audioIndex:a:0", "-af", filter))
                 if (!isAudio) args.addAll(listOf("-map", "0:v?", "-c:v", "copy"))
-                // loudnorm 内部以 192 kHz 输出，显式指定输出采样率避免 AAC 自动协商为 96 kHz
                 args.addAll(listOf("-ar", targetSampleRate.toString()))
                 args.addAll(aacArgs(fastMode, audioBitrate))
+                args.addAll(extraMuxArgs)
                 args.addAll(listOf("-f", "mp4", output))
-                val loudnormLog = StringBuilder()
+                val summaryLog = StringBuilder()
                 val session = runFFmpeg(
                     args.toTypedArray(),
                     onLogLine = { line ->
-                        if (line.contains("output_i") || line.contains("output_lra")) {
-                            synchronized(loudnormLog) { loudnormLog.appendLine(line) }
+                        if (line.contains("LUFS") || line.contains(" LU")) {
+                            synchronized(summaryLog) { summaryLog.appendLine(line) }
                         }
                     },
                     onTimeMs = { ms -> ui.progress(0.2 + 0.8 * ms / duration) },
                 )
-                lastLoudnormSummary = synchronized(loudnormLog) { loudnormLog.toString() }
+                lastEburSummary = synchronized(summaryLog) { summaryLog.toString() }
                     .ifBlank { session.getAllLogsAsString(2000) }
                 session
             }
