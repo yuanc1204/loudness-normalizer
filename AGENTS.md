@@ -29,7 +29,7 @@ From `android/`, use the committed Gradle 8.9 Wrapper with JDK 17 or 21 and Andr
 
 The APK is produced at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-Use three-part Android versions. Increment the patch number for fixes or display tweaks (`2.3.1` to `2.3.2`). Increment the minor number and reset the patch for substantial features (`2.3.2` to `2.4.0`). Increment `versionCode` on every APK build.
+Use three-part Android versions. Increment the patch number for fixes, display tweaks, optimizations, and small utility additions (`2.19.1` to `2.19.2`). Increment the minor number and reset the patch only for major core feature updates (`2.19.2` to `2.20.0`). Increment `versionCode` on every APK build. Keep GitHub release notes concise with `## 中文` and `## English` sections, summarizing each feature or change in one short, plain sentence.
 
 ## Coding Style & Naming Conventions
 
