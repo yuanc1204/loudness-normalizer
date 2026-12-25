@@ -174,9 +174,16 @@ class MainActivity : AppCompatActivity() {
                 try {
                     contentResolver.takePersistableUriPermission(
                         u,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                     )
                 } catch (_: Exception) {
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            u,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    } catch (_: Exception) {
+                    }
                 }
             }
             if (!busy && picked.isNotEmpty()) hidePreviousResult()
@@ -218,7 +225,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingDeleteFailedSoFar = 0
     private var pendingDeleteOutputs: List<ProcessedOutput> = emptyList()
     private var pendingDeleteIsSingleRecoverable = false
-    private var pendingDeleteRetryUri: Uri? = null
+    private var pendingDeleteRetryTarget: OriginalFileDeleter.ResolvedTarget? = null
     private var deletePermissionRetryOutputs: List<ProcessedOutput>? = null
 
     /** 相册视频属于相机等其他应用，需要媒体读取权限才能定位到可删除的媒体库条目。 */
@@ -234,24 +241,25 @@ class MainActivity : AppCompatActivity() {
             val pending = pendingDeleteOriginalUris
             val outputs = pendingDeleteOutputs
             val singleRecoverable = pendingDeleteIsSingleRecoverable
+            val retryTarget = pendingDeleteRetryTarget
             pendingDeleteOriginalUris = emptyList()
             pendingDeleteOutputs = emptyList()
             pendingDeleteIsSingleRecoverable = false
+            pendingDeleteRetryTarget = null
             if (pending.isEmpty()) return@registerForActivityResult
             if (result.resultCode == RESULT_OK) {
-                if (singleRecoverable && pending.size == 1) {
-                    val uriText = pending.single()
-                    val retryUri = pendingDeleteRetryUri ?: Uri.parse(uriText)
-                    pendingDeleteRetryUri = null
+                if (singleRecoverable && retryTarget != null) {
                     lifecycleScope.launch {
-                        val deleted = withContext(Dispatchers.IO) {
-                            OriginalFileDeleter.deleteDirect(this@MainActivity, retryUri) is
-                                OriginalFileDeleter.SingleResult.Deleted
+                        val res = withContext(Dispatchers.IO) {
+                            OriginalFileDeleter.deleteDirect(this@MainActivity, retryTarget)
                         }
-                        if (deleted) {
-                            viewModel.deletedOriginalUris.add(uriText)
+                        if (res is OriginalFileDeleter.SingleResult.Deleted) {
+                            viewModel.deletedOriginalUris.add(retryTarget.originalUriText)
                             pendingDeleteDeletedSoFar++
                         } else {
+                            if (res is OriginalFileDeleter.SingleResult.Failed) {
+                                log("[删除原文件失败] ${res.reason}")
+                            }
                             pendingDeleteFailedSoFar++
                         }
                         finishDeleteReport(outputs)
@@ -966,45 +974,72 @@ class MainActivity : AppCompatActivity() {
         startDeleteOriginals(outputs, permissionAsked = false)
 
     /**
-     * 先把每个原文件定位到媒体库条目；定位不到且尚未授权时申请媒体读取权限后重试。
-     * Android 11+ 媒体条目走系统删除确认弹窗，其余按文档接口直接删除。
+     * 先把每个原文件解析为本地路径与类型化媒体库条目；未命中且尚未授权时申请媒体读取权限后重试。
+     * Android 11+ 优先走系统删除确认弹窗；弹窗不可用或非媒体库文件时，支持 SAF 删除与所有文件访问权限兜底。
      */
     private fun startDeleteOriginals(outputs: List<ProcessedOutput>, permissionAsked: Boolean) {
         val allOutputUris = (lastRenderedState?.result?.outputs.orEmpty() + outputs).map { it.uriText }.toSet()
-        val targets = outputs.flatMap { it.inputUris }
-            .distinct()
-            .filterNot { it in allOutputUris || it in viewModel.deletedOriginalUris }
-        if (targets.isEmpty()) return
+        val rawTargets = buildList {
+            val seen = mutableSetOf<String>()
+            for (output in outputs) {
+                for (uriText in output.inputUris) {
+                    if (uriText !in allOutputUris && uriText !in viewModel.deletedOriginalUris && seen.add(uriText)) {
+                        add(uriText to output.isAudio)
+                    }
+                }
+            }
+        }
+        if (rawTargets.isEmpty()) return
 
         lifecycleScope.launch {
             val resolved = withContext(Dispatchers.IO) {
-                targets.map { it to OriginalFileDeleter.resolveMediaStoreUri(this@MainActivity, Uri.parse(it)) }
+                rawTargets.map { (uriText, isAudio) ->
+                    OriginalFileDeleter.resolveTarget(this@MainActivity, uriText, isAudio)
+                }
             }
-            val unresolved = resolved.filter { it.second == null }.map { it.first }
-            if (unresolved.isNotEmpty() && !permissionAsked &&
-                !OriginalFileDeleter.hasMediaReadPermission(this@MainActivity)
+            val needsMediaLookup = resolved.filter {
+                it.mediaUri == null && !OriginalFileDeleter.canUseDirectFileDelete(it)
+            }
+            if (needsMediaLookup.isNotEmpty() && !permissionAsked &&
+                !OriginalFileDeleter.hasMediaReadPermission(this@MainActivity, needsMediaLookup)
             ) {
                 deletePermissionRetryOutputs = outputs
-                requestMediaReadPermission.launch(OriginalFileDeleter.mediaReadPermissions())
+                requestMediaReadPermission.launch(OriginalFileDeleter.mediaReadPermissions(needsMediaLookup))
                 return@launch
             }
-            val mediaPairs = resolved.mapNotNull { (orig, media) -> media?.let { orig to it } }
+            val mediaTargets = resolved.filter { it.mediaUri != null }
+            val directTargets = resolved.filter { it.mediaUri == null }
             pendingDeleteDeletedSoFar = 0
             pendingDeleteFailedSoFar = 0
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // 全部是媒体库条目时直接拉起系统确认弹窗，避免二次确认。
-                if (unresolved.isEmpty()) {
-                    launchMediaDeleteRequest(mediaPairs, outputs)
+                // 全部是类型化媒体库条目时，优先直接拉起系统确认弹窗，避免二次确认。
+                if (directTargets.isEmpty() && mediaTargets.isNotEmpty()) {
+                    val (sender, error) = OriginalFileDeleter.createMediaStoreDeleteIntent(
+                        this@MainActivity,
+                        mediaTargets.mapNotNull { it.mediaUri },
+                    )
+                    if (sender != null) {
+                        pendingDeleteOriginalUris = mediaTargets.map { it.originalUriText }
+                        pendingDeleteOutputs = outputs
+                        pendingDeleteIsSingleRecoverable = false
+                        requestDeletePermission.launch(IntentSenderRequest.Builder(sender).build())
+                        return@launch
+                    }
+                    if (error != null) log("[删除原文件回退] $error")
+                    // 系统弹窗不可用时回退到直接删除（含 SAF 与 MANAGE_EXTERNAL_STORAGE 兜底）
+                    showDeleteConfirm(resolved.size) {
+                        executeDeleteTargets(resolved, emptyList(), outputs)
+                    }
                     return@launch
                 }
-                showDeleteConfirm(targets.size) {
-                    executeDeleteTargets(unresolved.map { it to Uri.parse(it) }, mediaPairs, outputs)
+                showDeleteConfirm(resolved.size) {
+                    executeDeleteTargets(directTargets, mediaTargets, outputs)
                 }
             } else {
-                // Android 10 没有批量删除弹窗：媒体库条目直接删除，必要时触发系统授权。
-                showDeleteConfirm(targets.size) {
-                    executeDeleteTargets(unresolved.map { it to Uri.parse(it) } + mediaPairs, emptyList(), outputs)
+                // Android 10 没有批量删除弹窗：全部走直接删除，必要时触发系统授权。
+                showDeleteConfirm(resolved.size) {
+                    executeDeleteTargets(resolved, emptyList(), outputs)
                 }
             }
         }
@@ -1019,32 +1054,20 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun launchMediaDeleteRequest(mediaPairs: List<Pair<String, Uri>>, outputs: List<ProcessedOutput>) {
-        val sender = OriginalFileDeleter.createMediaStoreDeleteIntent(this, mediaPairs.map { it.second })
-        if (sender == null) {
-            pendingDeleteFailedSoFar += mediaPairs.size
-            finishDeleteReport(outputs)
-            return
-        }
-        pendingDeleteOriginalUris = mediaPairs.map { it.first }
-        pendingDeleteOutputs = outputs
-        pendingDeleteIsSingleRecoverable = false
-        requestDeletePermission.launch(IntentSenderRequest.Builder(sender).build())
-    }
-
     private fun executeDeleteTargets(
-        directTargets: List<Pair<String, Uri>>,
-        mediaPairs: List<Pair<String, Uri>>,
+        directTargets: List<OriginalFileDeleter.ResolvedTarget>,
+        mediaTargets: List<OriginalFileDeleter.ResolvedTarget>,
         outputs: List<ProcessedOutput>,
     ) {
         lifecycleScope.launch {
             var recoverableSender: android.content.IntentSender? = null
-            var recoverable: Pair<String, Uri>? = null
+            var recoverable: OriginalFileDeleter.ResolvedTarget? = null
+            val failedLogs = mutableListOf<String>()
             withContext(Dispatchers.IO) {
                 for (target in directTargets) {
-                    when (val res = OriginalFileDeleter.deleteDirect(this@MainActivity, target.second)) {
+                    when (val res = OriginalFileDeleter.deleteDirect(this@MainActivity, target)) {
                         is OriginalFileDeleter.SingleResult.Deleted -> {
-                            viewModel.deletedOriginalUris.add(target.first)
+                            viewModel.deletedOriginalUris.add(target.originalUriText)
                             pendingDeleteDeletedSoFar++
                         }
                         is OriginalFileDeleter.SingleResult.NeedsConsent -> {
@@ -1055,30 +1078,55 @@ class MainActivity : AppCompatActivity() {
                                 pendingDeleteFailedSoFar++
                             }
                         }
-                        is OriginalFileDeleter.SingleResult.Failed -> pendingDeleteFailedSoFar++
+                        is OriginalFileDeleter.SingleResult.Failed -> {
+                            failedLogs.add(res.reason)
+                            pendingDeleteFailedSoFar++
+                        }
                     }
                 }
             }
+            failedLogs.forEach { log("[删除原文件失败] $it") }
             val consent = recoverable
             if (recoverableSender != null && consent != null) {
-                pendingDeleteOriginalUris = listOf(consent.first)
-                pendingDeleteRetryUri = consent.second
+                pendingDeleteOriginalUris = listOf(consent.originalUriText)
+                pendingDeleteRetryTarget = consent
                 pendingDeleteOutputs = outputs
                 pendingDeleteIsSingleRecoverable = true
                 requestDeletePermission.launch(IntentSenderRequest.Builder(recoverableSender!!).build())
                 return@launch
             }
-            if (mediaPairs.isNotEmpty()) {
-                val sender = OriginalFileDeleter.createMediaStoreDeleteIntent(this@MainActivity, mediaPairs.map { it.second })
+            if (mediaTargets.isNotEmpty()) {
+                val (sender, error) = OriginalFileDeleter.createMediaStoreDeleteIntent(
+                    this@MainActivity,
+                    mediaTargets.mapNotNull { it.mediaUri },
+                )
                 if (sender != null) {
-                    pendingDeleteOriginalUris = mediaPairs.map { it.first }
+                    pendingDeleteOriginalUris = mediaTargets.map { it.originalUriText }
                     pendingDeleteOutputs = outputs
                     pendingDeleteIsSingleRecoverable = false
                     requestDeletePermission.launch(IntentSenderRequest.Builder(sender).build())
                     return@launch
-                } else {
-                    pendingDeleteFailedSoFar += mediaPairs.size
                 }
+                if (error != null) log("[删除原文件回退] $error")
+                val fallbackLogs = mutableListOf<String>()
+                withContext(Dispatchers.IO) {
+                    for (target in mediaTargets) {
+                        when (val res = OriginalFileDeleter.deleteDirect(this@MainActivity, target)) {
+                            is OriginalFileDeleter.SingleResult.Deleted -> {
+                                viewModel.deletedOriginalUris.add(target.originalUriText)
+                                pendingDeleteDeletedSoFar++
+                            }
+                            is OriginalFileDeleter.SingleResult.NeedsConsent -> {
+                                pendingDeleteFailedSoFar++
+                            }
+                            is OriginalFileDeleter.SingleResult.Failed -> {
+                                fallbackLogs.add(res.reason)
+                                pendingDeleteFailedSoFar++
+                            }
+                        }
+                    }
+                }
+                fallbackLogs.forEach { log("[删除原文件失败] $it") }
             }
             finishDeleteReport(outputs)
         }
