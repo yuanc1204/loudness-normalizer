@@ -193,6 +193,27 @@
     <string name="settings_auto_update_desc">Checks at most once a day and notifies when a new version is available.</string>
     <string name="settings_check_update_btn">Check for updates</string>
     <string name="settings_checking_update_btn">Checking for updates…</string>
+    <string name="settings_feedback_section">Feedback</string>
+    <string name="settings_feedback_desc">Found a bug or have a suggestion? Send it directly without signing in.</string>
+    <string name="settings_feedback_btn">Send feedback</string>
+
+    <!-- In-app feedback -->
+    <string name="feedback_dialog_title">Send feedback</string>
+    <string name="feedback_type_bug">Bug</string>
+    <string name="feedback_type_feature">Suggestion</string>
+    <string name="feedback_type_other">Other</string>
+    <string name="feedback_message_hint">Describe the issue or suggestion (at least 5 characters)</string>
+    <string name="feedback_contact_hint">Contact (optional, email / Telegram)</string>
+    <string name="feedback_attach_diagnostics">Include device info &amp; recent logs (model, Android &amp; app version)</string>
+    <string name="feedback_submit">Submit</string>
+    <string name="feedback_submitting">Submitting…</string>
+    <string name="feedback_err_too_short">Please enter at least 5 characters</string>
+    <string name="feedback_err_cooldown">Please wait %1$d seconds before submitting again</string>
+    <string name="feedback_success_toast">Thanks! Your feedback was sent.</string>
+    <string name="feedback_success_issue_toast">Thanks! Feedback submitted (#%1$d)</string>
+    <string name="feedback_failed_msg">Submission failed: %1$s</string>
+    <string name="feedback_failed_rate_limit">Too many requests. Please try again later.</string>
+    <string name="feedback_open_github">Open GitHub</string>
 
     <!-- In-app updates -->
     <string name="update_available_title">Update available: v%1$s</string>

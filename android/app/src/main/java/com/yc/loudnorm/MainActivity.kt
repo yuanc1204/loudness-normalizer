@@ -143,6 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var settingsPanel: SettingsPanel
     private lateinit var updateController: UpdateController
+    private lateinit var feedbackController: FeedbackController
     private val viewModel by lazy { ViewModelProvider(this)[MainViewModel::class.java] }
     private val picked: MutableList<PickedFile> get() = viewModel.picked
 
@@ -310,6 +311,14 @@ class MainActivity : AppCompatActivity() {
                 requestInstallPackages.launch(intent)
             },
         )
+        feedbackController = FeedbackController(
+            activity = this,
+            uiContextProvider = { uiContext },
+            recentLogProvider = {
+                if (::tvLog.isInitialized) tvLog.text.toString()
+                else viewModel.completed?.log.orEmpty()
+            },
+        )
         bindContentView(initialSnapshot)
 
         observeProcessingState()
@@ -441,6 +450,7 @@ class MainActivity : AppCompatActivity() {
             onLanguageChanged = ::rebuildUiForLocaleChange,
             onChooseFolder = { chooseFolder.launch(null) },
             onCheckUpdate = { updateController.checkForUpdates(manual = true) },
+            onSendFeedback = { feedbackController.showDialog() },
         )
         settingsPanel.setCheckingUpdate(updateController.isChecking())
 
@@ -608,6 +618,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         stopDialog?.dismiss()
         if (::updateController.isInitialized) updateController.dismiss()
+        if (::feedbackController.isInitialized) feedbackController.dismiss()
         pendingUndoFile?.let { file ->
             if (picked.indexOf(file) < 0) file.thumbnail?.recycle()
         }

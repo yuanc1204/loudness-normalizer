@@ -44,6 +44,7 @@ class SettingsPanel(private val context: Context) {
         onLanguageChanged: () -> Unit,
         onChooseFolder: () -> Unit,
         onCheckUpdate: () -> Unit,
+        onSendFeedback: () -> Unit,
     ) {
         tvSaveLocation = root.findViewById(R.id.tvSaveLocation)
         tvHideVideosTitle = root.findViewById(R.id.tvHideVideosTitle)
@@ -115,6 +116,7 @@ class SettingsPanel(private val context: Context) {
             AppUpdater.setAutoCheckEnabled(context, checked)
         }
         btnCheckUpdate.setOnClickListener { onCheckUpdate() }
+        root.findViewById<Button>(R.id.btnSendFeedback).setOnClickListener { onSendFeedback() }
 
         root.findViewById<TextView>(R.id.tvAppVersion).text = versionLabel()
         refresh()

@@ -193,6 +193,27 @@
     <string name="settings_auto_update_desc">每天最多自动检查一次，发现新版本时提醒。</string>
     <string name="settings_check_update_btn">检查更新</string>
     <string name="settings_checking_update_btn">正在检查更新…</string>
+    <string name="settings_feedback_section">反馈与建议</string>
+    <string name="settings_feedback_desc">遇到问题或有功能建议？无需登录，可直接发送给开发者。</string>
+    <string name="settings_feedback_btn">发送反馈</string>
+
+    <!-- 应用内反馈 -->
+    <string name="feedback_dialog_title">反馈与建议</string>
+    <string name="feedback_type_bug">问题反馈</string>
+    <string name="feedback_type_feature">功能建议</string>
+    <string name="feedback_type_other">其他</string>
+    <string name="feedback_message_hint">请描述遇到的问题或建议（至少 5 个字）</string>
+    <string name="feedback_contact_hint">联系方式（选填，邮箱 / 微信 / Telegram）</string>
+    <string name="feedback_attach_diagnostics">附带设备信息与最近日志（机型、系统、版本号）</string>
+    <string name="feedback_submit">提交</string>
+    <string name="feedback_submitting">正在提交…</string>
+    <string name="feedback_err_too_short">请至少输入 5 个字描述你的问题或建议</string>
+    <string name="feedback_err_cooldown">提交过于频繁，请 %1$d 秒后再试</string>
+    <string name="feedback_success_toast">感谢反馈，已收到！</string>
+    <string name="feedback_success_issue_toast">感谢反馈，已提交（#%1$d）</string>
+    <string name="feedback_failed_msg">提交失败：%1$s</string>
+    <string name="feedback_failed_rate_limit">提交过于频繁，请稍后再试。</string>
+    <string name="feedback_open_github">去 GitHub 反馈</string>
 
     <!-- 应用内更新 -->
     <string name="update_available_title">发现新版本 v%1$s</string>
