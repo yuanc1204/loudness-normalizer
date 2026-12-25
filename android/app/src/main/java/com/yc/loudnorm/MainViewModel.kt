@@ -25,6 +25,7 @@ class PickedFile(val uri: Uri, var name: String, val isAudio: Boolean) {
 class MainViewModel : ViewModel() {
     val picked = mutableListOf<PickedFile>()
     var completed: ProcessingService.ProcessingState? = null
+    val deletedOriginalUris = mutableSetOf<String>()
 
     override fun onCleared() {
         picked.forEach { it.thumbnail?.recycle() }

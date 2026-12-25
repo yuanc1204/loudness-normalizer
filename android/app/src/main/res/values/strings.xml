@@ -125,12 +125,22 @@
     <string name="btn_play_output">播放成品</string>
     <string name="btn_share_output">分享成品</string>
     <string name="btn_share_all">分享全部（%1$d 个）</string>
+    <string name="btn_delete_original">删除原文件</string>
+    <string name="btn_delete_originals">删除原文件（%1$d 个）</string>
+    <string name="btn_original_deleted">已删除原文件</string>
+    <string name="delete_original_confirm_title">删除原文件？</string>
+    <string name="delete_original_confirm_msg">将永久删除这 %1$d 个原文件，成品文件会被保留。此操作无法撤销。</string>
+    <string name="delete_original_confirm_action">删除</string>
+    <string name="toast_original_deleted">已删除 %1$d 个原文件</string>
+    <string name="toast_original_delete_partial">已删除 %1$d 个，%2$d 个无法删除</string>
+    <string name="toast_original_delete_failed">无法删除原文件，来源可能不支持删除</string>
     <string name="chooser_play_output">播放成品</string>
     <string name="chooser_share_output">分享成品</string>
     <string name="toast_no_player">未找到可播放该文件的应用</string>
     <string name="toast_no_share_app">未找到可分享的应用</string>
     <string name="desc_play_item">播放 %1$s</string>
     <string name="desc_share_item">分享 %1$s</string>
+    <string name="desc_delete_original_item">删除 %1$s 的原文件</string>
 
     <!-- 重命名与权限弹窗 -->
     <string name="rename_title">修改成品名称</string>

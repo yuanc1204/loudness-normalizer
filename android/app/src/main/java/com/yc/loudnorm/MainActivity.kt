@@ -38,6 +38,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -118,6 +119,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var outputActionsGroup: View
     private lateinit var btnOpenOutput: MaterialButton
     private lateinit var btnShareOutput: MaterialButton
+    private lateinit var btnDeleteOriginal: MaterialButton
     private lateinit var logSection: View
     private lateinit var tvLog: TextView
     private var renderedJobs: List<JobProgress> = emptyList()
@@ -208,6 +210,59 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (::updateController.isInitialized) {
                 updateController.onInstallPermissionResult()
+            }
+        }
+
+    private var pendingDeleteOriginalUris: List<String> = emptyList()
+    private var pendingDeleteDeletedSoFar = 0
+    private var pendingDeleteFailedSoFar = 0
+    private var pendingDeleteOutputs: List<ProcessedOutput> = emptyList()
+    private var pendingDeleteIsSingleRecoverable = false
+    private var pendingDeleteRetryUri: Uri? = null
+    private var deletePermissionRetryOutputs: List<ProcessedOutput>? = null
+
+    /** 相册视频属于相机等其他应用，需要媒体读取权限才能定位到可删除的媒体库条目。 */
+    private val requestMediaReadPermission =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val outputs = deletePermissionRetryOutputs ?: return@registerForActivityResult
+            deletePermissionRetryOutputs = null
+            startDeleteOriginals(outputs, permissionAsked = true)
+        }
+
+    private val requestDeletePermission =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            val pending = pendingDeleteOriginalUris
+            val outputs = pendingDeleteOutputs
+            val singleRecoverable = pendingDeleteIsSingleRecoverable
+            pendingDeleteOriginalUris = emptyList()
+            pendingDeleteOutputs = emptyList()
+            pendingDeleteIsSingleRecoverable = false
+            if (pending.isEmpty()) return@registerForActivityResult
+            if (result.resultCode == RESULT_OK) {
+                if (singleRecoverable && pending.size == 1) {
+                    val uriText = pending.single()
+                    val retryUri = pendingDeleteRetryUri ?: Uri.parse(uriText)
+                    pendingDeleteRetryUri = null
+                    lifecycleScope.launch {
+                        val deleted = withContext(Dispatchers.IO) {
+                            OriginalFileDeleter.deleteDirect(this@MainActivity, retryUri) is
+                                OriginalFileDeleter.SingleResult.Deleted
+                        }
+                        if (deleted) {
+                            viewModel.deletedOriginalUris.add(uriText)
+                            pendingDeleteDeletedSoFar++
+                        } else {
+                            pendingDeleteFailedSoFar++
+                        }
+                        finishDeleteReport(outputs)
+                    }
+                } else {
+                    viewModel.deletedOriginalUris.addAll(pending)
+                    pendingDeleteDeletedSoFar += pending.size
+                    finishDeleteReport(outputs)
+                }
+            } else if (pendingDeleteDeletedSoFar > 0 || pendingDeleteFailedSoFar > 0) {
+                finishDeleteReport(outputs)
             }
         }
 
@@ -369,6 +424,7 @@ class MainActivity : AppCompatActivity() {
         outputActionsGroup = findViewById(R.id.outputActionsGroup)
         btnOpenOutput = findViewById(R.id.btnOpenOutput)
         btnShareOutput = findViewById(R.id.btnShareOutput)
+        btnDeleteOriginal = findViewById(R.id.btnDeleteOriginal)
         logSection = findViewById(R.id.logSection)
         tvLog = findViewById(R.id.tvLog)
 
@@ -604,6 +660,7 @@ class MainActivity : AppCompatActivity() {
         renderedJobs = emptyList()
         lastRenderedState = null
         viewModel.completed = null
+        viewModel.deletedOriginalUris.clear()
         outputActionsGroup.visibility = View.GONE
     }
 
@@ -742,7 +799,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 val row = existing ?: LayoutInflater.from(uiContext).inflate(R.layout.item_job_progress, progressSteps, false)
                     .also { progressSteps.addView(it) }
-                row.bindJob(job, state.cancelRequested, ::openOutput, ::shareOutputs)
+                row.bindJob(
+                    job = job,
+                    stopping = state.cancelRequested,
+                    deletedOriginalUris = viewModel.deletedOriginalUris,
+                    play = ::openOutput,
+                    share = ::shareOutputs,
+                    deleteOriginal = ::confirmDeleteOriginals,
+                )
             }
             if (result != null && outputs.size > 1) {
                 outputActionsGroup.visibility = View.VISIBLE
@@ -750,6 +814,7 @@ class MainActivity : AppCompatActivity() {
                 btnOpenOutput.visibility = View.GONE
                 btnShareOutput.text = uiContext.getString(R.string.btn_share_all, outputs.size)
                 btnShareOutput.setOnClickListener { shareOutputs(outputs) }
+                bindDeleteOriginalButton(outputs)
             }
             return
         }
@@ -763,6 +828,7 @@ class MainActivity : AppCompatActivity() {
             btnOpenOutput.setOnClickListener { openOutput(output) }
             btnShareOutput.text = uiContext.getString(R.string.btn_share_output)
             btnShareOutput.setOnClickListener { shareOutputs(outputs) }
+            bindDeleteOriginalButton(outputs)
             return
         }
         val foreground = MaterialColors.getColor(
@@ -863,6 +929,192 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(intent, uiContext.getString(R.string.chooser_share_output)))
         } catch (_: Exception) {
             Toast.makeText(uiContext, R.string.toast_no_share_app, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun bindDeleteOriginalButton(outputs: List<ProcessedOutput>) {
+        val outputSet = outputs.map { it.uriText }.toSet()
+        val allInputs = outputs.flatMap { it.inputUris }.distinct().filterNot { it in outputSet }
+        if (allInputs.isEmpty()) {
+            btnDeleteOriginal.visibility = View.GONE
+            return
+        }
+        val remaining = allInputs.filterNot { it in viewModel.deletedOriginalUris }
+        val errorColor = MaterialColors.getColor(btnDeleteOriginal, androidx.appcompat.R.attr.colorError)
+        val mutedColor = MaterialColors.getColor(btnDeleteOriginal, com.google.android.material.R.attr.colorOnSurfaceVariant)
+        btnDeleteOriginal.visibility = View.VISIBLE
+        if (remaining.isEmpty()) {
+            btnDeleteOriginal.isEnabled = false
+            btnDeleteOriginal.text = uiContext.getString(R.string.btn_original_deleted)
+            btnDeleteOriginal.setTextColor(mutedColor)
+            btnDeleteOriginal.iconTint = ColorStateList.valueOf(mutedColor)
+            btnDeleteOriginal.setOnClickListener(null)
+        } else {
+            btnDeleteOriginal.isEnabled = true
+            btnDeleteOriginal.text = if (remaining.size == 1) {
+                uiContext.getString(R.string.btn_delete_original)
+            } else {
+                uiContext.getString(R.string.btn_delete_originals, remaining.size)
+            }
+            btnDeleteOriginal.setTextColor(errorColor)
+            btnDeleteOriginal.iconTint = ColorStateList.valueOf(errorColor)
+            btnDeleteOriginal.setOnClickListener { confirmDeleteOriginals(outputs) }
+        }
+    }
+
+    private fun confirmDeleteOriginals(outputs: List<ProcessedOutput>) =
+        startDeleteOriginals(outputs, permissionAsked = false)
+
+    /**
+     * 先把每个原文件定位到媒体库条目；定位不到且尚未授权时申请媒体读取权限后重试。
+     * Android 11+ 媒体条目走系统删除确认弹窗，其余按文档接口直接删除。
+     */
+    private fun startDeleteOriginals(outputs: List<ProcessedOutput>, permissionAsked: Boolean) {
+        val allOutputUris = (lastRenderedState?.result?.outputs.orEmpty() + outputs).map { it.uriText }.toSet()
+        val targets = outputs.flatMap { it.inputUris }
+            .distinct()
+            .filterNot { it in allOutputUris || it in viewModel.deletedOriginalUris }
+        if (targets.isEmpty()) return
+
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                targets.map { it to OriginalFileDeleter.resolveMediaStoreUri(this@MainActivity, Uri.parse(it)) }
+            }
+            val unresolved = resolved.filter { it.second == null }.map { it.first }
+            if (unresolved.isNotEmpty() && !permissionAsked &&
+                !OriginalFileDeleter.hasMediaReadPermission(this@MainActivity)
+            ) {
+                deletePermissionRetryOutputs = outputs
+                requestMediaReadPermission.launch(OriginalFileDeleter.mediaReadPermissions())
+                return@launch
+            }
+            val mediaPairs = resolved.mapNotNull { (orig, media) -> media?.let { orig to it } }
+            pendingDeleteDeletedSoFar = 0
+            pendingDeleteFailedSoFar = 0
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // 全部是媒体库条目时直接拉起系统确认弹窗，避免二次确认。
+                if (unresolved.isEmpty()) {
+                    launchMediaDeleteRequest(mediaPairs, outputs)
+                    return@launch
+                }
+                showDeleteConfirm(targets.size) {
+                    executeDeleteTargets(unresolved.map { it to Uri.parse(it) }, mediaPairs, outputs)
+                }
+            } else {
+                // Android 10 没有批量删除弹窗：媒体库条目直接删除，必要时触发系统授权。
+                showDeleteConfirm(targets.size) {
+                    executeDeleteTargets(unresolved.map { it to Uri.parse(it) } + mediaPairs, emptyList(), outputs)
+                }
+            }
+        }
+    }
+
+    private fun showDeleteConfirm(count: Int, onConfirm: () -> Unit) {
+        MaterialAlertDialogBuilder(uiContext)
+            .setTitle(R.string.delete_original_confirm_title)
+            .setMessage(uiContext.getString(R.string.delete_original_confirm_msg, count))
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(R.string.delete_original_confirm_action) { _, _ -> onConfirm() }
+            .show()
+    }
+
+    private fun launchMediaDeleteRequest(mediaPairs: List<Pair<String, Uri>>, outputs: List<ProcessedOutput>) {
+        val sender = OriginalFileDeleter.createMediaStoreDeleteIntent(this, mediaPairs.map { it.second })
+        if (sender == null) {
+            pendingDeleteFailedSoFar += mediaPairs.size
+            finishDeleteReport(outputs)
+            return
+        }
+        pendingDeleteOriginalUris = mediaPairs.map { it.first }
+        pendingDeleteOutputs = outputs
+        pendingDeleteIsSingleRecoverable = false
+        requestDeletePermission.launch(IntentSenderRequest.Builder(sender).build())
+    }
+
+    private fun executeDeleteTargets(
+        directTargets: List<Pair<String, Uri>>,
+        mediaPairs: List<Pair<String, Uri>>,
+        outputs: List<ProcessedOutput>,
+    ) {
+        lifecycleScope.launch {
+            var recoverableSender: android.content.IntentSender? = null
+            var recoverable: Pair<String, Uri>? = null
+            withContext(Dispatchers.IO) {
+                for (target in directTargets) {
+                    when (val res = OriginalFileDeleter.deleteDirect(this@MainActivity, target.second)) {
+                        is OriginalFileDeleter.SingleResult.Deleted -> {
+                            viewModel.deletedOriginalUris.add(target.first)
+                            pendingDeleteDeletedSoFar++
+                        }
+                        is OriginalFileDeleter.SingleResult.NeedsConsent -> {
+                            if (recoverableSender == null) {
+                                recoverableSender = res.intentSender
+                                recoverable = target
+                            } else {
+                                pendingDeleteFailedSoFar++
+                            }
+                        }
+                        is OriginalFileDeleter.SingleResult.Failed -> pendingDeleteFailedSoFar++
+                    }
+                }
+            }
+            val consent = recoverable
+            if (recoverableSender != null && consent != null) {
+                pendingDeleteOriginalUris = listOf(consent.first)
+                pendingDeleteRetryUri = consent.second
+                pendingDeleteOutputs = outputs
+                pendingDeleteIsSingleRecoverable = true
+                requestDeletePermission.launch(IntentSenderRequest.Builder(recoverableSender!!).build())
+                return@launch
+            }
+            if (mediaPairs.isNotEmpty()) {
+                val sender = OriginalFileDeleter.createMediaStoreDeleteIntent(this@MainActivity, mediaPairs.map { it.second })
+                if (sender != null) {
+                    pendingDeleteOriginalUris = mediaPairs.map { it.first }
+                    pendingDeleteOutputs = outputs
+                    pendingDeleteIsSingleRecoverable = false
+                    requestDeletePermission.launch(IntentSenderRequest.Builder(sender).build())
+                    return@launch
+                } else {
+                    pendingDeleteFailedSoFar += mediaPairs.size
+                }
+            }
+            finishDeleteReport(outputs)
+        }
+    }
+
+    private fun finishDeleteReport(contextOutputs: List<ProcessedOutput>) {
+        val deleted = pendingDeleteDeletedSoFar
+        val failed = pendingDeleteFailedSoFar
+        pendingDeleteDeletedSoFar = 0
+        pendingDeleteFailedSoFar = 0
+        val message = when {
+            deleted > 0 && failed == 0 -> uiContext.getString(R.string.toast_original_deleted, deleted)
+            deleted > 0 && failed > 0 -> uiContext.getString(R.string.toast_original_delete_partial, deleted, failed)
+            else -> uiContext.getString(R.string.toast_original_delete_failed)
+        }
+        Toast.makeText(uiContext, message, Toast.LENGTH_SHORT).show()
+
+        val state = lastRenderedState
+        val allOutputs = state?.result?.outputs.orEmpty().ifEmpty { contextOutputs }
+        if (allOutputs.isNotEmpty()) {
+            bindDeleteOriginalButton(allOutputs)
+        }
+        if (state != null && state.jobs.size > 1) {
+            state.jobs.forEachIndexed { i, job ->
+                val row = progressSteps.getChildAt(i) ?: return@forEachIndexed
+                if (job.output != null) {
+                    row.bindJob(
+                        job = job,
+                        stopping = state.cancelRequested,
+                        deletedOriginalUris = viewModel.deletedOriginalUris,
+                        play = ::openOutput,
+                        share = ::shareOutputs,
+                        deleteOriginal = ::confirmDeleteOriginals,
+                    )
+                }
+            }
         }
     }
 
@@ -1486,6 +1738,7 @@ class MainActivity : AppCompatActivity() {
 
         if (b) {
             viewModel.completed = null
+            viewModel.deletedOriginalUris.clear()
             renderedJobs = emptyList()
             progressSteps.removeAllViews()
             progressCard.visibility = View.VISIBLE

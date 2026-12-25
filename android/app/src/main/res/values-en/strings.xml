@@ -125,12 +125,22 @@
     <string name="btn_play_output">Play</string>
     <string name="btn_share_output">Share</string>
     <string name="btn_share_all">Share all (%1$d)</string>
+    <string name="btn_delete_original">Delete original</string>
+    <string name="btn_delete_originals">Delete originals (%1$d)</string>
+    <string name="btn_original_deleted">Original deleted</string>
+    <string name="delete_original_confirm_title">Delete original file(s)?</string>
+    <string name="delete_original_confirm_msg">Permanently delete %1$d original file(s)? Processed outputs will be kept. This cannot be undone.</string>
+    <string name="delete_original_confirm_action">Delete</string>
+    <string name="toast_original_deleted">Deleted %1$d original file(s)</string>
+    <string name="toast_original_delete_partial">Deleted %1$d, failed to delete %2$d</string>
+    <string name="toast_original_delete_failed">Could not delete original file(s). The source may not allow deletion.</string>
     <string name="chooser_play_output">Play output</string>
     <string name="chooser_share_output">Share output</string>
     <string name="toast_no_player">No app found to play this file</string>
     <string name="toast_no_share_app">No app found to share this file</string>
     <string name="desc_play_item">Play %1$s</string>
     <string name="desc_share_item">Share %1$s</string>
+    <string name="desc_delete_original_item">Delete original for %1$s</string>
 
     <!-- Rename & permission dialogs -->
     <string name="rename_title">Rename output</string>

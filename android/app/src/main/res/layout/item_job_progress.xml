@@ -33,8 +33,8 @@
 
         <ImageButton
             android:id="@+id/jobPlay"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_play_arrow"
             android:tint="?attr/colorOnSurfaceVariant"
@@ -42,11 +42,20 @@
 
         <ImageButton
             android:id="@+id/jobShare"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_share"
             android:tint="?attr/colorOnSurfaceVariant"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/jobDelete"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_delete"
+            android:tint="?attr/colorError"
             android:visibility="gone" />
     </LinearLayout>
 

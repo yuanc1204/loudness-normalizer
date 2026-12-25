@@ -9,8 +9,10 @@ import android.widget.TextView
 internal fun View.bindJob(
     job: JobProgress,
     stopping: Boolean,
+    deletedOriginalUris: Set<String>,
     play: (ProcessedOutput) -> Unit,
     share: (List<ProcessedOutput>) -> Unit,
+    deleteOriginal: (List<ProcessedOutput>) -> Unit,
 ) {
     val output = job.output
     val title = findViewById<TextView>(R.id.jobTitle)
@@ -40,6 +42,14 @@ internal fun View.bindJob(
         visibility = View.VISIBLE
         contentDescription = context.getString(R.string.desc_share_item, output.name)
         setOnClickListener { share(listOf(output)) }
+    }
+    val allDeleted = output.inputUris.isNotEmpty() && output.inputUris.all { it in deletedOriginalUris }
+    findViewById<View>(R.id.jobDelete).apply {
+        visibility = if (output.inputUris.isEmpty()) View.GONE else View.VISIBLE
+        isEnabled = !allDeleted
+        alpha = if (allDeleted) 0.35f else 1f
+        contentDescription = context.getString(R.string.desc_delete_original_item, output.name)
+        setOnClickListener { if (!allDeleted) deleteOriginal(listOf(output)) }
     }
     bindReport(output, expanded = false)
 }
