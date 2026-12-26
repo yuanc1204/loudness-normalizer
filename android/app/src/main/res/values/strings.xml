@@ -65,7 +65,7 @@
     <string name="label_gentle_pitch">柔和降调</string>
     <string name="desc_gentle_pitch_short">自动降低偏高的人声音调，再均衡响度</string>
     <string name="desc_gentle_pitch_help">柔和降调说明</string>
-    <string name="repair_mode_hint">修复因封装或时间轴异常导致的拖动失败、音画不同步与局部卡顿；通常几秒完成且画质无损。</string>
+    <string name="repair_mode_hint">修复视频拖动失败、音画不同步与局部卡顿；通常几秒完成且画质无损。</string>
     <string name="desc_repair_help">修复模式说明</string>
 
     <!-- 帮助弹窗 -->
@@ -82,7 +82,7 @@
     <string name="help_concat_title">视频拼接</string>
     <string name="help_concat_msg">仅对视频生效。勾选后，参与拼接的视频会按列表顺序合成一个文件；可拖动调整顺序。音频不会加入视频拼接。</string>
     <string name="help_repair_title">仅修复播放卡顿</string>
-    <string name="help_repair_msg">可修复因封装或时间轴异常造成的拖动失败、音画不同步、局部卡顿；如果原始画面数据本身已经损坏，则无法修复。通常几秒完成且画质无损。选择纯音频时不可用。</string>
+    <string name="help_repair_msg">可修复视频拖动失败、音画不同步、局部卡顿；若视频画面本身已损坏则无法修复。通常几秒完成且画质无损，仅支持视频。</string>
 
     <!-- 主操作与进度 -->
     <string name="btn_start_process">开始处理</string>
@@ -154,10 +154,10 @@
     <string name="trim_error_title">无法裁剪</string>
     <string name="trim_error_msg">没有读到有效的视频时长，或视频太短。</string>
     <string name="perm_hidden_title">允许写入隐藏文件夹</string>
-    <string name="perm_hidden_msg">Android 不允许相册接口创建点号开头的文件夹。请开启“所有文件访问权限”，才能把成品直接保存到 Movies/.响度均衡。</string>
+    <string name="perm_hidden_msg">请开启“所有文件访问权限”，以便把成品保存到隐藏文件夹 Movies/.响度均衡。</string>
     <string name="perm_hidden_go">去开启</string>
     <string name="perm_hidden_denied_title">没有存储权限</string>
-    <string name="perm_hidden_denied_msg">未获得权限，无法写入真正的 Movies/.响度均衡 隐藏文件夹。你可以关闭“保存到隐藏文件夹”后保存到普通文件夹。</string>
+    <string name="perm_hidden_denied_msg">未获得权限，无法保存到隐藏文件夹 Movies/.响度均衡。你可以关闭该选项后保存到普通文件夹。</string>
     <string name="storage_low_title">存储空间不足</string>
     <string name="storage_low_msg">本次处理预计至少需要 %1$s 可用空间，当前约有 %2$s。请清理空间后再试。</string>
 
@@ -178,10 +178,10 @@
     <string name="settings_threads_title">并行处理线程数</string>
     <string name="settings_threads_desc">同时处理的任务数（默认 3，范围 1～8）；开启柔和降调时固定为 1。</string>
     <string name="settings_fast_title">快速音频编码</string>
-    <string name="settings_fast_desc">使用更快的 AAC 编码方式，可能轻微降低音质。默认开启。</string>
+    <string name="settings_fast_desc">加快音频处理速度，可能轻微降低音质。</string>
     <string name="settings_notif_section">通知与进度</string>
     <string name="settings_live_title">状态栏实时进度（系统灵动岛）</string>
-    <string name="settings_live_desc">Android 16 及支持实时通知的系统可在状态栏胶囊显示百分比；不支持时显示普通进度通知。</string>
+    <string name="settings_live_desc">在状态栏实时显示处理进度百分比（需系统支持）。</string>
     <string name="settings_live_btn">系统实时通知设置</string>
     <string name="settings_lang_section">语言 / Language</string>
     <string name="settings_lang_desc">默认跟随系统语言，切换后立即生效。</string>
@@ -190,7 +190,7 @@
     <string name="settings_lang_en">English</string>
     <string name="settings_update_section">应用更新</string>
     <string name="settings_auto_update_title">打开应用时自动检查更新</string>
-    <string name="settings_auto_update_desc">每天 0 点刷新，首次打开应用自动检查一次：有新版本时弹窗，已是最新时轻提示。</string>
+    <string name="settings_auto_update_desc">每天 0 点刷新，首次打开应用自动检查一次。</string>
     <string name="settings_check_update_btn">检查更新</string>
     <string name="settings_checking_update_btn">正在检查更新…</string>
     <string name="settings_feedback_section">反馈与建议</string>
@@ -248,7 +248,7 @@
     <string name="clip_frame_unavailable">无法取得此位置画面，可尝试点播放</string>
     <string name="clip_set_cover">此帧设为封面</string>
     <string name="clip_clear_cover">清除封面</string>
-    <string name="clip_cover_selected">已选成品封面：%1$s（快速取附近关键帧）</string>
+    <string name="clip_cover_selected">已选成品封面：%1$s</string>
     <string name="clip_cover_in_deleted">已选封面（%1$s）位于已删除区域，完成时将自动清除</string>
     <string name="clip_cover_secondary_concat">提示：拼接时仅采用首个拼接视频的封面</string>
     <string name="clip_cover_none">未自选封面</string>
@@ -275,13 +275,13 @@
     <string name="clip_toast_reading_info">正在读取视频时长…</string>
     <string name="clip_toast_loading">视频仍在载入，请稍候</string>
     <string name="clip_toast_cover_deleted">已删除位置不能设为封面</string>
-    <string name="clip_toast_cover_ok">已选择此位置，成品将快速采用附近关键帧</string>
+    <string name="clip_toast_cover_ok">已设为成品封面</string>
     <string name="clip_toast_cover_cleared">已清除自选封面</string>
     <string name="clip_toast_split_inside">请把分割点放在片段内部</string>
     <string name="clip_toast_select_segment">请先点选要删除的片段</string>
     <string name="clip_toast_keep_one">至少要保留一段；整段不要可在主列表点 ×</string>
     <string name="clip_toast_keep_one_short">至少要保留一段视频</string>
-    <string name="clip_toast_frame_fallback">动态播放不可用，已切换为逐帧预览</string>
+    <string name="clip_toast_frame_fallback">暂不支持直接播放，可拖动时间轴预览画面</string>
     <string name="clip_discard_title">放弃裁剪修改？</string>
     <string name="clip_discard_msg">当前的裁剪分段或封面设置尚未保存，确定要放弃吗？</string>
     <string name="clip_keep_editing">继续编辑</string>
@@ -339,7 +339,7 @@
     <string name="report_range">响度范围  %1$.1f → %2$.1f LU</string>
     <string name="report_pitch">柔和降调  约占总时长 %1$d%%</string>
     <string name="report_pitch_short">柔和降调  不足总时长的 1%</string>
-    <string name="report_repair">已重新封装视频</string>
+    <string name="report_repair">已完成播放修复</string>
     <string name="report_expand">%1$s  ▾</string>
     <string name="report_collapse">%1$s  ▴</string>
     <string name="detail_adjusted">分段调整  %1$d / %2$d 段</string>

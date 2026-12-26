@@ -65,7 +65,7 @@
     <string name="label_gentle_pitch">Gentle pitch reduction</string>
     <string name="desc_gentle_pitch_short">Lower high-pitched voices before normalizing</string>
     <string name="desc_gentle_pitch_help">Gentle pitch reduction help</string>
-    <string name="repair_mode_hint">Fixes seek issues, A/V desync, and stutter caused by container or timeline errors. Finishes in seconds with no quality loss.</string>
+    <string name="repair_mode_hint">Fixes video seeking issues, A/V desync, and stutter. Finishes in seconds with no quality loss.</string>
     <string name="desc_repair_help">Repair mode help</string>
 
     <!-- Help dialogs -->
@@ -82,7 +82,7 @@
     <string name="help_concat_title">Video merge</string>
     <string name="help_concat_msg">Applies to videos only. Checked videos are merged in list order into a single file. Drag rows to reorder. Audio files are excluded from video merging.</string>
     <string name="help_repair_title">Repair playback stutter</string>
-    <string name="help_repair_msg">Fixes seeking failures, A/V desync, and local stutter caused by container or timeline issues. Cannot repair corrupted video frames. Usually takes a few seconds with no quality loss. Unavailable for audio-only files.</string>
+    <string name="help_repair_msg">Fixes video seeking issues, A/V desync, and stutter. Cannot fix corrupted video footage. Usually takes a few seconds with no quality loss. Videos only.</string>
 
     <!-- Primary actions & progress -->
     <string name="btn_start_process">Start</string>
@@ -154,10 +154,10 @@
     <string name="trim_error_title">Cannot trim</string>
     <string name="trim_error_msg">Could not read a valid video duration, or the video is too short.</string>
     <string name="perm_hidden_title">Allow hidden folder access</string>
-    <string name="perm_hidden_msg">Android does not allow MediaStore to create dot-prefixed folders. Grant “All files access” to save directly to Movies/.响度均衡.</string>
+    <string name="perm_hidden_msg">Grant “All files access” to save outputs to the hidden folder Movies/.响度均衡.</string>
     <string name="perm_hidden_go">Open settings</string>
     <string name="perm_hidden_denied_title">Permission denied</string>
-    <string name="perm_hidden_denied_msg">Cannot write to Movies/.响度均衡 without permission. Disable the hidden folder option to save to normal folders.</string>
+    <string name="perm_hidden_denied_msg">Cannot save to Movies/.响度均衡 without permission. Disable the hidden folder option to save to normal folders.</string>
     <string name="storage_low_title">Not enough storage</string>
     <string name="storage_low_msg">This task requires about %1$s of free space, but only %2$s is available. Please free up some space and try again.</string>
 
@@ -178,10 +178,10 @@
     <string name="settings_threads_title">Parallel jobs</string>
     <string name="settings_threads_desc">Max concurrent tasks (default 3, range 1–8). Fixed to 1 when gentle pitch reduction is on.</string>
     <string name="settings_fast_title">Fast audio encoding</string>
-    <string name="settings_fast_desc">Uses faster AAC encoding with slightly lower quality. Enabled by default.</string>
+    <string name="settings_fast_desc">Speeds up audio processing with slightly lower sound quality.</string>
     <string name="settings_notif_section">Notifications &amp; progress</string>
     <string name="settings_live_title">Status bar live progress</string>
-    <string name="settings_live_desc">On Android 16 and supported systems, shows percentage in the status bar pill; otherwise uses a normal progress notification.</string>
+    <string name="settings_live_desc">Shows live processing progress in the status bar on supported devices.</string>
     <string name="settings_live_btn">System live notification settings</string>
     <string name="settings_lang_section">Language</string>
     <string name="settings_lang_desc">Follows system language by default. Changes take effect immediately.</string>
@@ -190,7 +190,7 @@
     <string name="settings_lang_en">English</string>
     <string name="settings_update_section">App updates</string>
     <string name="settings_auto_update_title">Check for updates on open</string>
-    <string name="settings_auto_update_desc">Resets at midnight; checks on the first open each day. Shows a dialog for updates or a brief toast if up to date.</string>
+    <string name="settings_auto_update_desc">Resets at midnight; checks once on the first open each day.</string>
     <string name="settings_check_update_btn">Check for updates</string>
     <string name="settings_checking_update_btn">Checking for updates…</string>
     <string name="settings_feedback_section">Feedback</string>
@@ -248,7 +248,7 @@
     <string name="clip_frame_unavailable">Cannot decode frame here. Try tapping Play.</string>
     <string name="clip_set_cover">Use frame as cover</string>
     <string name="clip_clear_cover">Clear cover</string>
-    <string name="clip_cover_selected">Cover selected: %1$s (uses nearby keyframe)</string>
+    <string name="clip_cover_selected">Cover selected: %1$s</string>
     <string name="clip_cover_in_deleted">Cover (%1$s) is in a removed section and will be cleared on save</string>
     <string name="clip_cover_secondary_concat">Note: Only the first merged video\'s cover is used</string>
     <string name="clip_cover_none">No custom cover</string>
@@ -275,13 +275,13 @@
     <string name="clip_toast_reading_info">Reading video duration…</string>
     <string name="clip_toast_loading">Video is still loading, please wait</string>
     <string name="clip_toast_cover_deleted">Cannot set a removed position as cover</string>
-    <string name="clip_toast_cover_ok">Position selected; output will use a nearby keyframe</string>
+    <string name="clip_toast_cover_ok">Set as output cover</string>
     <string name="clip_toast_cover_cleared">Custom cover cleared</string>
     <string name="clip_toast_split_inside">Place the playhead inside a kept clip</string>
     <string name="clip_toast_select_segment">Select a clip to delete first</string>
     <string name="clip_toast_keep_one">Keep at least one clip; remove the whole video from the main list</string>
     <string name="clip_toast_keep_one_short">Keep at least one video clip</string>
-    <string name="clip_toast_frame_fallback">Playback unavailable, switched to frame preview</string>
+    <string name="clip_toast_frame_fallback">Direct playback unavailable; drag the timeline to preview frames</string>
     <string name="clip_discard_title">Discard trim changes?</string>
     <string name="clip_discard_msg">Your trim or cover edits have not been saved. Discard them?</string>
     <string name="clip_keep_editing">Keep editing</string>
@@ -339,7 +339,7 @@
     <string name="report_range">Loudness range  %1$.1f → %2$.1f LU</string>
     <string name="report_pitch">Pitch lowered for about %1$d%% of the duration</string>
     <string name="report_pitch_short">Pitch lowered for less than 1% of the duration</string>
-    <string name="report_repair">Video remuxed</string>
+    <string name="report_repair">Playback repaired</string>
     <string name="report_expand">%1$s  ▾</string>
     <string name="report_collapse">%1$s  ▴</string>
     <string name="detail_adjusted">Adjusted  %1$d / %2$d segments</string>
