@@ -189,8 +189,8 @@
     <string name="settings_lang_zh">中文</string>
     <string name="settings_lang_en">English</string>
     <string name="settings_update_section">App updates</string>
-    <string name="settings_auto_update_title">Check for updates on launch</string>
-    <string name="settings_auto_update_desc">Checks at most once a day and notifies when a new version is available.</string>
+    <string name="settings_auto_update_title">Check for updates on open</string>
+    <string name="settings_auto_update_desc">Resets at midnight; checks on the first open each day. Shows a dialog for updates or a brief toast if up to date.</string>
     <string name="settings_check_update_btn">Check for updates</string>
     <string name="settings_checking_update_btn">Checking for updates…</string>
     <string name="settings_feedback_section">Feedback</string>

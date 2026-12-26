@@ -325,7 +325,6 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             handleShareIntent(intent)
             updateController.cleanupCacheAsync()
-            updateController.checkForUpdates(manual = false)
         }
     }
 
@@ -599,6 +598,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             rebuildUiForLocaleChange()
         }
+        updateController.checkForUpdates(manual = false)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

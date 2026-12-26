@@ -14,6 +14,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -34,7 +36,6 @@ object AppUpdater {
     const val KEY_AUTO_CHECK = "auto_check_update"
     private const val KEY_LAST_CHECK_MS = "last_update_check_ms"
     private const val KEY_IGNORED_VERSION = "ignored_update_version"
-    private const val AUTO_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
     private const val UPDATES_DIR = "updates"
 
     data class ReleaseInfo(
@@ -60,11 +61,27 @@ object AppUpdater {
             .apply()
     }
 
-    fun shouldAutoCheck(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+    fun shouldAutoCheck(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
         if (!isAutoCheckEnabled(context)) return false
         val last = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getLong(KEY_LAST_CHECK_MS, 0L)
-        return nowMs - last >= AUTO_CHECK_INTERVAL_MS
+        return shouldAutoCheckForTimestamps(last, nowMs, zone)
+    }
+
+    /** 按本地时区自然日（0 点刷新）判断是否需要执行今日自动检查。 */
+    internal fun shouldAutoCheckForTimestamps(
+        lastCheckedMs: Long,
+        nowMs: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (lastCheckedMs <= 0L) return true
+        val lastDate = Instant.ofEpochMilli(lastCheckedMs).atZone(zone).toLocalDate()
+        val nowDate = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        return nowDate != lastDate
     }
 
     fun markChecked(context: Context, nowMs: Long = System.currentTimeMillis()) {

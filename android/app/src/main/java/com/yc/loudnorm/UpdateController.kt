@@ -64,15 +64,13 @@ class UpdateController(
             AppUpdater.markChecked(activity)
             val currentVersion = AppUpdater.currentVersionName(activity)
             if (!AppUpdater.isNewerVersion(release.version, currentVersion)) {
-                if (manual) {
-                    val ui = uiContextProvider()
-                    val display = AppUpdater.normalizeVersion(currentVersion).ifEmpty { currentVersion }
-                    Toast.makeText(
-                        ui,
-                        ui.getString(R.string.update_latest_toast, display),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
+                val ui = uiContextProvider()
+                val display = AppUpdater.normalizeVersion(currentVersion).ifEmpty { currentVersion }
+                Toast.makeText(
+                    ui,
+                    ui.getString(R.string.update_latest_toast, display),
+                    Toast.LENGTH_SHORT,
+                ).show()
                 return@launch
             }
 

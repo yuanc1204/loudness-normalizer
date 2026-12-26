@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class AppUpdaterTest {
 
@@ -55,5 +57,18 @@ class AppUpdaterTest {
         assertTrue(en.contains("• Leaner scanning & encoding."))
         assertFalse(en.contains("Installation"))
         assertFalse(en.contains("性能提升"))
+    }
+
+    @Test fun resetsDailyAutoCheckAtLocalMidnight() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val day1Morning = ZonedDateTime.of(2026, 12, 25, 0, 0, 1, 0, shanghai).toInstant().toEpochMilli()
+        val day1Late = ZonedDateTime.of(2026, 12, 25, 23, 59, 59, 0, shanghai).toInstant().toEpochMilli()
+        val day2Midnight = ZonedDateTime.of(2026, 12, 26, 0, 0, 0, 0, shanghai).toInstant().toEpochMilli()
+
+        assertTrue(AppUpdater.shouldAutoCheckForTimestamps(0L, day1Morning, shanghai))
+        assertFalse(AppUpdater.shouldAutoCheckForTimestamps(day1Morning, day1Late, shanghai))
+        assertTrue(AppUpdater.shouldAutoCheckForTimestamps(day1Late, day2Midnight, shanghai))
+        // UTC 仍为 2026-12-25 15:59:59 -> 16:00:00（同一 UTC 自然日），但在东八区已跨 0 点
+        assertFalse(AppUpdater.shouldAutoCheckForTimestamps(day1Late, day2Midnight, ZoneId.of("UTC")))
     }
 }
