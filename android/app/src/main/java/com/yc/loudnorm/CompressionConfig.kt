@@ -63,6 +63,23 @@ data class CompressionConfig(
         put("audioBitrate", audioBitrate.coerceIn(32_000, 192_000))
     }
 
+    data class FileSpec(
+        val sizeBytes: Long,
+        val durationMs: Long,
+        val effectiveDurationMs: Long,
+        val displayWidth: Int,
+        val displayHeight: Int,
+        val fps: Float,
+        val isAudio: Boolean,
+    )
+
+    data class SizeEstimate(
+        val originalBytes: Long,
+        val estimatedBytes: Long,
+        val savedPercent: Int,
+        val littleRoomToShrink: Boolean,
+    )
+
     companion object {
         const val MIN_QUALITY = 20
         const val MAX_QUALITY = 95
@@ -177,23 +194,6 @@ data class CompressionConfig(
             val videoBps = (totalBps - estAudio).coerceAtLeast(totalBps * 80L / 100L)
             return videoBps.coerceIn(100_000L, 120_000_000L).toInt()
         }
-
-        data class FileSpec(
-            val sizeBytes: Long,
-            val durationMs: Long,
-            val effectiveDurationMs: Long,
-            val displayWidth: Int,
-            val displayHeight: Int,
-            val fps: Float,
-            val isAudio: Boolean,
-        )
-
-        data class SizeEstimate(
-            val originalBytes: Long,
-            val estimatedBytes: Long,
-            val savedPercent: Int,
-            val littleRoomToShrink: Boolean,
-        )
 
         /** 根据已选文件列表实时预估压缩前后总体积与节省比例。 */
         fun estimateBatchSize(files: List<FileSpec>, config: CompressionConfig): SizeEstimate? {
