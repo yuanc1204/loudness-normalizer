@@ -53,6 +53,7 @@ enum class SaveLocation { DEFAULT, HIDDEN, CUSTOM }
 
 data class ProcessingReport(
     val location: SaveLocation = SaveLocation.DEFAULT,
+    val mode: ProcessingMode = ProcessingMode.LOUDNORM,
     val before: LoudnessReading? = null,
     val after: LoudnessReading? = null,
     val segments: Int = 0,
@@ -60,16 +61,36 @@ data class ProcessingReport(
     val maxBoostDb: Double? = null,
     val shiftedPercent: Int? = null,
     val pitchChanged: Boolean = false,
+    val compressed: Boolean = false,
+    val originalBytes: Long? = null,
+    val outputBytes: Long? = null,
     val elapsedMs: Long = 0,
-)
+) {
+    /** 压缩节省百分比（0..99），未变小或缺少体积数据时返回 null。 */
+    val savedPercent: Int?
+        get() {
+            val orig = originalBytes?.takeIf { it > 0L } ?: return null
+            val out = outputBytes?.takeIf { it > 0L } ?: return null
+            if (out >= orig) return null
+            return (((orig - out).toDouble() / orig.toDouble()) * 100.0).toInt().coerceIn(0, 99)
+        }
+}
 
-/** 每个输出任务独享一个记录，裁剪、降调等子阶段共享它。发布成功后才生成不可变的成品快照。 */
+/** 每个输出任务独享一个记录，裁剪、降调、压缩等子阶段共享它。发布成功后才生成不可变的成品快照。 */
 internal class JobRecord(
     private val inputs: List<String>,
     location: SaveLocation = SaveLocation.DEFAULT,
+    mode: ProcessingMode = ProcessingMode.LOUDNORM,
+    compressed: Boolean = false,
+    originalBytes: Long? = null,
 ) {
     private val started = System.nanoTime()
-    var report = ProcessingReport(location = location)
+    var report = ProcessingReport(
+        location = location,
+        mode = mode,
+        compressed = compressed,
+        originalBytes = originalBytes?.takeIf { it > 0L },
+    )
         private set
     var output: ProcessedOutput? = null
         private set
@@ -129,10 +150,13 @@ internal class JobRecord(
         )
     }
 
-    fun publish(name: String, uri: String, mimeType: String) {
+    fun publish(name: String, uri: String, mimeType: String, outputBytes: Long? = null) {
         output = ProcessedOutput(
             name, uri, mimeType, mimeType.startsWith("audio/"), inputs,
-            report.copy(elapsedMs = (System.nanoTime() - started) / 1_000_000),
+            report.copy(
+                outputBytes = outputBytes?.takeIf { it > 0L } ?: report.outputBytes,
+                elapsedMs = (System.nanoTime() - started) / 1_000_000,
+            ),
         )
     }
 }

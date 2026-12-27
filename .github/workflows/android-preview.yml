@@ -1,0 +1,87 @@
+name: Build Android Preview APK
+
+on:
+  push:
+    tags:
+      - 'v*-preview*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Run unit tests and build preview APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        id: apk
+        run: |
+          TAG="${GITHUB_REF_NAME:-preview}"
+          OUT="arm64-v7a-${TAG}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$OUT"
+          SIZE=$(du -h "$OUT" | cut -f1)
+          echo "name=$OUT" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload preview APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-apk
+          path: ${{ steps.apk.outputs.name }}
+
+      - name: Publish GitHub Pre-release (not Latest)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK="${{ steps.apk.outputs.name }}"
+          SIZE="${{ steps.apk.outputs.size }}"
+          cat > release_notes.md <<EOF
+          ## 中文（预览版）
+
+          **安装**　下载下方的 \`${APK}\`（${SIZE}），支持 Android 10 及以上 ARM 设备。本包为预览测试版（应用名带 Test），可与正式版并存，不影响现有数据与正式版自动更新。
+
+          ### 更新内容
+          - 新增「仅压缩」模式，并支持在「响度均衡」时开启「压缩文件」一次完成均衡与压缩。
+          - 提供「高清 / 推荐 / 超小」三档压缩选择，并实时预估压缩后体积与节省比例。
+          - 展开「压缩微调」可自由调整画面清晰度、画质偏好及「强力省空间」选项。
+          - 处理完成后可在效果报告中直接查看压缩前后的体积变化。
+
+          ## English (Preview)
+
+          **Installation** — Download \`${APK}\` (${SIZE}) below for ARM devices on Android 10+. This preview build installs alongside the stable app and does not affect stable auto-updates.
+
+          ### What's New
+          - Added a dedicated "Compress" mode and an optional "Compress files" switch inside "Normalize" to normalize and compress in a single pass.
+          - Added three simple presets ("High / Balanced / Small") with a live estimated size preview.
+          - Added expandable fine-tuning for video clarity, quality preference, and "Extra space saving".
+          - Added before/after file size comparison in the results report.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --prerelease --latest=false --notes-file release_notes.md
+          else
+            gh release create "$TAG" "$APK" \
+              --title "响度均衡 ${TAG} (Preview)" \
+              --prerelease \
+              --latest=false \
+              --notes-file release_notes.md
+          fi

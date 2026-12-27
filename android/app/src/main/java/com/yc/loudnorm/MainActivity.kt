@@ -55,11 +55,13 @@ import com.antonkarpenko.ffmpegkit.ReturnCode
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.snackbar.Snackbar
+import android.transition.TransitionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -91,6 +93,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cardOptions: View
     private lateinit var modeToggle: MaterialButtonToggleGroup
     private lateinit var btnModeLoudnorm: MaterialButton
+    private lateinit var btnModeCompress: MaterialButton
     private lateinit var btnModeRepair: MaterialButton
     private lateinit var groupLoudnormOptions: View
     private lateinit var groupRepairHint: View
@@ -105,6 +108,32 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sbTarget: SeekBar
     private lateinit var sbStrength: SeekBar
     private lateinit var swGentlePitch: MaterialSwitch
+    private lateinit var swCompress: MaterialSwitch
+    private lateinit var panelCompressOptions: View
+    private lateinit var cardCompressHigh: MaterialCardView
+    private lateinit var cardCompressBalanced: MaterialCardView
+    private lateinit var cardCompressSmall: MaterialCardView
+    private lateinit var tvPresetHighTitle: TextView
+    private lateinit var tvPresetHighDesc: TextView
+    private lateinit var tvPresetBalancedTitle: TextView
+    private lateinit var tvPresetBalancedDesc: TextView
+    private lateinit var tvPresetSmallTitle: TextView
+    private lateinit var tvPresetSmallDesc: TextView
+    private lateinit var cardSizeEstimate: View
+    private lateinit var tvEstimateLabel: TextView
+    private lateinit var tvEstimateValue: TextView
+    private lateinit var tvEstimateSaved: TextView
+    private lateinit var rowCompressHeader: View
+    private lateinit var tvCompressSummary: TextView
+    private lateinit var tvToggleCompress: TextView
+    private lateinit var ivToggleCompress: ImageView
+    private lateinit var panelCompressFineTune: View
+    private lateinit var groupClarity: View
+    private lateinit var chipClarity: ChipGroup
+    private lateinit var tvCompressQuality: TextView
+    private lateinit var sbCompressQuality: SeekBar
+    private lateinit var rowExtraSaving: View
+    private lateinit var swExtraSaving: MaterialSwitch
 
     private lateinit var actionBar: View
     private lateinit var btnStart: MaterialButton
@@ -132,7 +161,9 @@ class MainActivity : AppCompatActivity() {
         val selectedTab: Int,
         val modeId: Int,
         val gentlePitch: Boolean,
+        val compressEnabled: Boolean,
         val fineTuneExpanded: Boolean,
+        val compressFineTuneExpanded: Boolean,
         val logExpanded: Boolean,
         val logVisible: Boolean,
         val logText: String,
@@ -164,6 +195,8 @@ class MainActivity : AppCompatActivity() {
     // 防止总开关与每行勾选框、预设档位与滑块互相触发监听造成的循环
     private var syncingConcat = false
     private var syncingParams = false
+    private var syncingCompress = false
+    private var compressionConfig = CompressionConfig()
 
     private val pickVideos =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -289,11 +322,17 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        compressionConfig = loadCompressionPrefs()
         val initialSnapshot = UiSnapshot(
             selectedTab = savedInstanceState?.getInt("selected_tab", R.id.nav_process) ?: R.id.nav_process,
             modeId = savedInstanceState?.getInt("mode_id", R.id.btnModeLoudnorm) ?: R.id.btnModeLoudnorm,
             gentlePitch = savedInstanceState?.getBoolean("gentle_pitch", false) ?: false,
+            compressEnabled = savedInstanceState?.getBoolean(
+                "compress_enabled",
+                settings.getBoolean("compress_enabled", false),
+            ) ?: settings.getBoolean("compress_enabled", false),
             fineTuneExpanded = savedInstanceState?.getBoolean("fine_tune_expanded", false) ?: false,
+            compressFineTuneExpanded = savedInstanceState?.getBoolean("compress_fine_tune_expanded", false) ?: false,
             logExpanded = false,
             logVisible = viewModel.completed != null,
             logText = viewModel.completed?.log.orEmpty(),
@@ -334,7 +373,9 @@ class MainActivity : AppCompatActivity() {
             selectedTab = bottomNav.selectedItemId,
             modeId = modeToggle.checkedButtonId,
             gentlePitch = swGentlePitch.isChecked,
+            compressEnabled = swCompress.isChecked,
             fineTuneExpanded = panelFineTune.visibility == View.VISIBLE,
+            compressFineTuneExpanded = panelCompressFineTune.visibility == View.VISIBLE,
             logExpanded = tvLog.visibility == View.VISIBLE,
             logVisible = logSection.visibility == View.VISIBLE,
             logText = tvLog.text.toString(),
@@ -370,13 +411,25 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun applyModeUi(repair: Boolean) {
-        if (repair) swGentlePitch.isChecked = false
-        groupLoudnormOptions.visibility = if (repair) View.GONE else View.VISIBLE
-        groupRepairHint.visibility = if (repair) View.VISIBLE else View.GONE
-        swGentlePitch.isEnabled = !repair && !busy
-        sbTarget.isEnabled = !repair && !busy
-        sbStrength.isEnabled = !repair && !busy
+    private fun applyModeUi(mode: ProcessingMode, animate: Boolean = false) {
+        if (animate && ::cardOptions.isInitialized) {
+            (cardOptions as? ViewGroup)?.let { TransitionManager.beginDelayedTransition(it) }
+        }
+        val isLoudnorm = mode == ProcessingMode.LOUDNORM
+        val isCompress = mode == ProcessingMode.COMPRESS
+        val isRepair = mode == ProcessingMode.REPAIR
+        if (!isLoudnorm) swGentlePitch.isChecked = false
+        groupLoudnormOptions.visibility = if (isLoudnorm) View.VISIBLE else View.GONE
+        groupRepairHint.visibility = if (isRepair) View.VISIBLE else View.GONE
+        val showCompressPanel = isCompress || (isLoudnorm && swCompress.isChecked)
+        panelCompressOptions.visibility = if (showCompressPanel) View.VISIBLE else View.GONE
+        val locked = busy || preparingStart
+        swGentlePitch.isEnabled = isLoudnorm && !locked
+        swCompress.isEnabled = isLoudnorm && !locked
+        sbTarget.isEnabled = isLoudnorm && !locked
+        sbStrength.isEnabled = isLoudnorm && !locked
+        setCompressionControlsEnabled(showCompressPanel && !locked)
+        if (showCompressPanel) updateCompressionEstimate()
     }
 
     private fun bindContentView(snapshot: UiSnapshot) {
@@ -412,6 +465,7 @@ class MainActivity : AppCompatActivity() {
         cardOptions = findViewById(R.id.cardOptions)
         modeToggle = findViewById(R.id.modeToggle)
         btnModeLoudnorm = findViewById(R.id.btnModeLoudnorm)
+        btnModeCompress = findViewById(R.id.btnModeCompress)
         btnModeRepair = findViewById(R.id.btnModeRepair)
         groupLoudnormOptions = findViewById(R.id.groupLoudnormOptions)
         groupRepairHint = findViewById(R.id.groupRepairHint)
@@ -426,6 +480,32 @@ class MainActivity : AppCompatActivity() {
         sbTarget = findViewById(R.id.sbTarget)
         sbStrength = findViewById(R.id.sbStrength)
         swGentlePitch = findViewById(R.id.swGentlePitch)
+        swCompress = findViewById(R.id.swCompress)
+        panelCompressOptions = findViewById(R.id.panelCompressOptions)
+        cardCompressHigh = findViewById(R.id.cardCompressHigh)
+        cardCompressBalanced = findViewById(R.id.cardCompressBalanced)
+        cardCompressSmall = findViewById(R.id.cardCompressSmall)
+        tvPresetHighTitle = findViewById(R.id.tvPresetHighTitle)
+        tvPresetHighDesc = findViewById(R.id.tvPresetHighDesc)
+        tvPresetBalancedTitle = findViewById(R.id.tvPresetBalancedTitle)
+        tvPresetBalancedDesc = findViewById(R.id.tvPresetBalancedDesc)
+        tvPresetSmallTitle = findViewById(R.id.tvPresetSmallTitle)
+        tvPresetSmallDesc = findViewById(R.id.tvPresetSmallDesc)
+        cardSizeEstimate = findViewById(R.id.cardSizeEstimate)
+        tvEstimateLabel = findViewById(R.id.tvEstimateLabel)
+        tvEstimateValue = findViewById(R.id.tvEstimateValue)
+        tvEstimateSaved = findViewById(R.id.tvEstimateSaved)
+        rowCompressHeader = findViewById(R.id.rowCompressHeader)
+        tvCompressSummary = findViewById(R.id.tvCompressSummary)
+        tvToggleCompress = findViewById(R.id.tvToggleCompress)
+        ivToggleCompress = findViewById(R.id.ivToggleCompress)
+        panelCompressFineTune = findViewById(R.id.panelCompressFineTune)
+        groupClarity = findViewById(R.id.groupClarity)
+        chipClarity = findViewById(R.id.chipClarity)
+        tvCompressQuality = findViewById(R.id.tvCompressQuality)
+        sbCompressQuality = findViewById(R.id.sbCompressQuality)
+        rowExtraSaving = findViewById(R.id.rowExtraSaving)
+        swExtraSaving = findViewById(R.id.swExtraSaving)
 
         actionBar = findViewById(R.id.actionBar)
         btnStart = findViewById(R.id.btnStart)
@@ -470,6 +550,7 @@ class MainActivity : AppCompatActivity() {
         ivToggleParams.rotation = if (snapshot.fineTuneExpanded) 180f else 0f
 
         rowParamHeader.setOnClickListener {
+            (cardOptions as? ViewGroup)?.let { TransitionManager.beginDelayedTransition(it) }
             val expand = panelFineTune.visibility != View.VISIBLE
             panelFineTune.visibility = if (expand) View.VISIBLE else View.GONE
             tvToggleParams.text = uiContext.getString(if (expand) R.string.toggle_collapse else R.string.toggle_fine_tune)
@@ -510,9 +591,76 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        // 压缩配置与交互绑定
+        panelCompressFineTune.visibility = if (snapshot.compressFineTuneExpanded) View.VISIBLE else View.GONE
+        tvToggleCompress.text = uiContext.getString(
+            if (snapshot.compressFineTuneExpanded) R.string.toggle_collapse else R.string.toggle_fine_tune
+        )
+        ivToggleCompress.rotation = if (snapshot.compressFineTuneExpanded) 180f else 0f
+        rowCompressHeader.setOnClickListener {
+            (cardOptions as? ViewGroup)?.let { TransitionManager.beginDelayedTransition(it) }
+            val expand = panelCompressFineTune.visibility != View.VISIBLE
+            panelCompressFineTune.visibility = if (expand) View.VISIBLE else View.GONE
+            tvToggleCompress.text = uiContext.getString(if (expand) R.string.toggle_collapse else R.string.toggle_fine_tune)
+            ivToggleCompress.animate().rotation(if (expand) 180f else 0f).setDuration(150).start()
+        }
+
+        swCompress.isChecked = snapshot.compressEnabled
+        swCompress.setOnCheckedChangeListener { _, checked ->
+            settings.edit().putBoolean("compress_enabled", checked).apply()
+            applyModeUi(currentMode(), animate = true)
+            updateStartText()
+        }
+
+        cardCompressHigh.setOnClickListener { applyCompressionPreset(CompressionPreset.HIGH) }
+        cardCompressBalanced.setOnClickListener { applyCompressionPreset(CompressionPreset.BALANCED) }
+        cardCompressSmall.setOnClickListener { applyCompressionPreset(CompressionPreset.SMALL) }
+
+        chipClarity.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (syncingCompress) return@setOnCheckedStateChangeListener
+            val shortSide = when (checkedIds.firstOrNull()) {
+                R.id.chipClarityOriginal -> 0
+                R.id.chipClarityFull -> 1080
+                R.id.chipClarityHd -> 720
+                R.id.chipClarityCompact -> 540
+                else -> return@setOnCheckedStateChangeListener
+            }
+            compressionConfig = compressionConfig.copy(
+                maxShortSide = shortSide,
+                capFps30 = CompressionConfig.defaultCapFps30(shortSide, compressionConfig.qualityPercent),
+            )
+            saveCompressionPrefs()
+            syncCompressionViews()
+        }
+
+        sbCompressQuality.setOnSeekBarChangeListener(simpleSeek {
+            if (syncingCompress) return@simpleSeek
+            val q = (CompressionConfig.MIN_QUALITY + sbCompressQuality.progress)
+                .coerceIn(CompressionConfig.MIN_QUALITY, CompressionConfig.MAX_QUALITY)
+            compressionConfig = compressionConfig.copy(
+                qualityPercent = q,
+                capFps30 = CompressionConfig.defaultCapFps30(compressionConfig.maxShortSide, q),
+                audioBitrate = CompressionConfig.audioBitrateForQuality(q),
+            )
+            saveCompressionPrefs()
+            syncCompressionViews()
+        })
+
+        val hevcSupported = CompressionConfig.supportsHardwareHevc()
+        if (!hevcSupported && compressionConfig.useHevc) {
+            compressionConfig = compressionConfig.copy(useHevc = false)
+        }
+        swExtraSaving.setOnCheckedChangeListener { _, checked ->
+            if (syncingCompress) return@setOnCheckedChangeListener
+            compressionConfig = compressionConfig.copy(useHevc = checked && hevcSupported)
+            saveCompressionPrefs()
+            syncCompressionViews()
+        }
+        syncCompressionViews()
+
         modeToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
-            applyModeUi(checkedId == R.id.btnModeRepair)
+            applyModeUi(modeForButtonId(checkedId), animate = true)
             updateStartText()
         }
 
@@ -537,6 +685,8 @@ class MainActivity : AppCompatActivity() {
         setHelp(R.id.helpTarget, uiContext.getString(R.string.help_target_title), uiContext.getString(R.string.help_target_msg))
         setHelp(R.id.helpGentlePitch, uiContext.getString(R.string.help_pitch_title), uiContext.getString(R.string.help_pitch_msg))
         setHelp(R.id.helpStrength, uiContext.getString(R.string.help_strength_title), uiContext.getString(R.string.help_strength_msg))
+        setHelp(R.id.helpCompress, uiContext.getString(R.string.help_compress_title), uiContext.getString(R.string.help_compress_msg))
+        setHelp(R.id.helpExtraSaving, uiContext.getString(R.string.help_extra_saving_title), uiContext.getString(R.string.help_extra_saving_msg))
         setHelp(R.id.helpConcat, uiContext.getString(R.string.help_concat_title), uiContext.getString(R.string.help_concat_msg))
         setHelp(R.id.helpRepair, uiContext.getString(R.string.help_repair_title), uiContext.getString(R.string.help_repair_msg))
         btnStart.setOnClickListener {
@@ -547,10 +697,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val modeId = if (snapshot.modeId == R.id.btnModeRepair) R.id.btnModeRepair else R.id.btnModeLoudnorm
+        val modeId = when (snapshot.modeId) {
+            R.id.btnModeCompress -> R.id.btnModeCompress
+            R.id.btnModeRepair -> R.id.btnModeRepair
+            else -> R.id.btnModeLoudnorm
+        }
         modeToggle.check(modeId)
-        applyModeUi(modeId == R.id.btnModeRepair)
-        swGentlePitch.isChecked = snapshot.gentlePitch && !isRepairMode()
+        applyModeUi(modeForButtonId(modeId))
+        swGentlePitch.isChecked = snapshot.gentlePitch && currentMode() == ProcessingMode.LOUDNORM
 
         bottomNav.selectedItemId = snapshot.selectedTab
         bottomNav.setOnItemSelectedListener { item ->
@@ -587,7 +741,9 @@ class MainActivity : AppCompatActivity() {
         outState.putInt("selected_tab", bottomNav.selectedItemId)
         outState.putInt("mode_id", modeToggle.checkedButtonId)
         outState.putBoolean("gentle_pitch", swGentlePitch.isChecked)
+        outState.putBoolean("compress_enabled", swCompress.isChecked)
         outState.putBoolean("fine_tune_expanded", panelFineTune.visibility == View.VISIBLE)
+        outState.putBoolean("compress_fine_tune_expanded", panelCompressFineTune.visibility == View.VISIBLE)
     }
 
     override fun onResume() {
@@ -683,7 +839,200 @@ class MainActivity : AppCompatActivity() {
         outputActionsGroup.visibility = View.GONE
     }
 
-    private fun isRepairMode() = modeToggle.checkedButtonId == R.id.btnModeRepair
+    private fun modeForButtonId(buttonId: Int): ProcessingMode = when (buttonId) {
+        R.id.btnModeCompress -> ProcessingMode.COMPRESS
+        R.id.btnModeRepair -> ProcessingMode.REPAIR
+        else -> ProcessingMode.LOUDNORM
+    }
+
+    private fun currentMode(): ProcessingMode = modeForButtonId(modeToggle.checkedButtonId)
+
+    private fun isRepairMode() = currentMode() == ProcessingMode.REPAIR
+
+    private fun isCompressionActive(): Boolean {
+        val mode = currentMode()
+        return mode == ProcessingMode.COMPRESS || (mode == ProcessingMode.LOUDNORM && swCompress.isChecked)
+    }
+
+    private fun loadCompressionPrefs(): CompressionConfig {
+        val shortSide = settings.getInt("compress_max_short_side", CompressionPreset.BALANCED.maxShortSide)
+            .coerceAtLeast(0)
+        val quality = settings.getInt("compress_quality", CompressionPreset.BALANCED.qualityPercent)
+            .coerceIn(CompressionConfig.MIN_QUALITY, CompressionConfig.MAX_QUALITY)
+        val useHevc = settings.getBoolean("compress_use_hevc", false) && CompressionConfig.supportsHardwareHevc()
+        val capFps30 = settings.getBoolean(
+            "compress_cap_fps30",
+            CompressionConfig.defaultCapFps30(shortSide, quality),
+        )
+        return CompressionConfig(
+            maxShortSide = shortSide,
+            qualityPercent = quality,
+            useHevc = useHevc,
+            capFps30 = capFps30,
+            audioBitrate = CompressionConfig.audioBitrateForQuality(quality),
+        )
+    }
+
+    private fun saveCompressionPrefs() {
+        settings.edit()
+            .putInt("compress_max_short_side", compressionConfig.maxShortSide)
+            .putInt("compress_quality", compressionConfig.qualityPercent)
+            .putBoolean("compress_use_hevc", compressionConfig.useHevc)
+            .putBoolean("compress_cap_fps30", compressionConfig.capFps30)
+            .apply()
+    }
+
+    private fun applyCompressionPreset(preset: CompressionPreset) {
+        if (busy || preparingStart) return
+        compressionConfig = preset.toConfig(useHevc = compressionConfig.useHevc)
+        saveCompressionPrefs()
+        syncCompressionViews()
+    }
+
+    private fun setCompressionControlsEnabled(enabled: Boolean) {
+        val alpha = if (enabled) 1f else 0.5f
+        cardCompressHigh.isEnabled = enabled
+        cardCompressBalanced.isEnabled = enabled
+        cardCompressSmall.isEnabled = enabled
+        cardCompressHigh.alpha = alpha
+        cardCompressBalanced.alpha = alpha
+        cardCompressSmall.alpha = alpha
+        sbCompressQuality.isEnabled = enabled
+        swExtraSaving.isEnabled = enabled
+        for (i in 0 until chipClarity.childCount) {
+            chipClarity.getChildAt(i).isEnabled = enabled
+        }
+    }
+
+    private fun syncCompressionViews() {
+        syncingCompress = true
+        val clarityId = when (compressionConfig.maxShortSide) {
+            0 -> R.id.chipClarityOriginal
+            1080 -> R.id.chipClarityFull
+            540 -> R.id.chipClarityCompact
+            else -> R.id.chipClarityHd
+        }
+        chipClarity.check(clarityId)
+        sbCompressQuality.progress = (compressionConfig.qualityPercent - CompressionConfig.MIN_QUALITY)
+            .coerceIn(0, sbCompressQuality.max)
+        swExtraSaving.isChecked = compressionConfig.useHevc
+        syncingCompress = false
+
+        val audioOnly = picked.isNotEmpty() && picked.all { it.isAudio }
+        groupClarity.visibility = if (audioOnly) View.GONE else View.VISIBLE
+        rowExtraSaving.visibility = if (!audioOnly && CompressionConfig.supportsHardwareHevc()) {
+            View.VISIBLE
+        } else View.GONE
+
+        val qualityLabel = qualityLevelText(compressionConfig.qualityPercent)
+        tvCompressQuality.text = uiContext.getString(R.string.label_compress_quality, qualityLabel)
+
+        val clarityLabel = when (compressionConfig.maxShortSide) {
+            0 -> uiContext.getString(R.string.clarity_original)
+            1080 -> uiContext.getString(R.string.clarity_full)
+            540 -> uiContext.getString(R.string.clarity_compact)
+            else -> uiContext.getString(R.string.clarity_hd)
+        }
+        tvCompressSummary.text = when {
+            audioOnly -> qualityLabel
+            compressionConfig.useHevc -> uiContext.getString(
+                R.string.compress_summary_extra_fmt, clarityLabel, qualityLabel,
+            )
+            else -> uiContext.getString(R.string.compress_summary_fmt, clarityLabel, qualityLabel)
+        }
+
+        updateCompressionPresetCards()
+        updateCompressionEstimate()
+    }
+
+    private fun qualityLevelText(qualityPercent: Int): String = uiContext.getString(
+        when {
+            qualityPercent <= 35 -> R.string.quality_level_smallest
+            qualityPercent <= 55 -> R.string.quality_level_compact
+            qualityPercent <= 74 -> R.string.quality_level_balanced
+            qualityPercent <= 86 -> R.string.quality_level_high
+            else -> R.string.quality_level_highest
+        }
+    )
+
+    private fun updateCompressionPresetCards() {
+        val selected = compressionConfig.matchingPreset()
+        val selectedBg = MaterialColors.getColor(
+            cardCompressBalanced, com.google.android.material.R.attr.colorSecondaryContainer,
+        )
+        val unselectedBg = MaterialColors.getColor(
+            cardCompressBalanced, com.google.android.material.R.attr.colorSurface,
+        )
+        val selectedStroke = MaterialColors.getColor(
+            cardCompressBalanced, androidx.appcompat.R.attr.colorPrimary,
+        )
+        val unselectedStroke = MaterialColors.getColor(
+            cardCompressBalanced, com.google.android.material.R.attr.colorOutlineVariant,
+        )
+        val selectedTitle = MaterialColors.getColor(
+            cardCompressBalanced, com.google.android.material.R.attr.colorOnSecondaryContainer,
+        )
+        val unselectedTitle = MaterialColors.getColor(
+            cardCompressBalanced, com.google.android.material.R.attr.colorOnSurface,
+        )
+        val unselectedDesc = MaterialColors.getColor(
+            cardCompressBalanced, com.google.android.material.R.attr.colorOnSurfaceVariant,
+        )
+
+        fun styleCard(card: MaterialCardView, title: TextView, desc: TextView, active: Boolean) {
+            card.setCardBackgroundColor(if (active) selectedBg else unselectedBg)
+            card.strokeColor = if (active) selectedStroke else unselectedStroke
+            card.strokeWidth = dp(if (active) 2 else 1)
+            title.setTextColor(if (active) selectedTitle else unselectedTitle)
+            desc.setTextColor(if (active) selectedStroke else unselectedDesc)
+        }
+
+        styleCard(cardCompressHigh, tvPresetHighTitle, tvPresetHighDesc, selected == CompressionPreset.HIGH)
+        styleCard(cardCompressBalanced, tvPresetBalancedTitle, tvPresetBalancedDesc, selected == CompressionPreset.BALANCED)
+        styleCard(cardCompressSmall, tvPresetSmallTitle, tvPresetSmallDesc, selected == CompressionPreset.SMALL)
+    }
+
+    private fun updateCompressionEstimate() {
+        if (!::cardSizeEstimate.isInitialized) return
+        if (!isCompressionActive() || picked.isEmpty()) {
+            cardSizeEstimate.visibility = View.GONE
+            return
+        }
+        cardSizeEstimate.visibility = View.VISIBLE
+        val specs = picked.map { pf ->
+            val effMs = pf.clipRanges?.sumOf { it.durationMs } ?: pf.durationMs
+            CompressionConfig.FileSpec(
+                sizeBytes = pf.sizeBytes,
+                durationMs = pf.durationMs,
+                effectiveDurationMs = effMs,
+                displayWidth = pf.displayWidth,
+                displayHeight = pf.displayHeight,
+                fps = pf.fps,
+                isAudio = pf.isAudio,
+            )
+        }
+        val estimate = CompressionConfig.estimateBatchSize(specs, compressionConfig)
+        if (estimate == null) {
+            tvEstimateLabel.visibility = View.GONE
+            tvEstimateSaved.visibility = View.GONE
+            tvEstimateValue.text = uiContext.getString(R.string.compress_estimate_loading)
+            return
+        }
+        if (estimate.littleRoomToShrink) {
+            tvEstimateLabel.visibility = View.GONE
+            tvEstimateSaved.visibility = View.GONE
+            tvEstimateValue.text = uiContext.getString(R.string.compress_estimate_already_small)
+        } else {
+            tvEstimateLabel.visibility = View.VISIBLE
+            tvEstimateSaved.visibility = View.VISIBLE
+            tvEstimateValue.text = uiContext.getString(
+                R.string.compress_estimate_range,
+                formatBytes(estimate.originalBytes),
+                formatBytes(estimate.estimatedBytes),
+            )
+            tvEstimateSaved.text = uiContext.getString(R.string.compress_estimate_saved, estimate.savedPercent)
+        }
+    }
 
     private fun updateParamTexts() {
         val lufs = targetLufs().toInt()
@@ -1246,13 +1595,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
         btnStart.isEnabled = picked.isNotEmpty()
-        val repair = isRepairMode()
+        val mode = currentMode()
+        val concat = willConcat()
+        val compressing = isCompressionActive()
         btnStart.text = uiContext.getString(
             when {
                 viewModel.completed?.result?.cancelled == true -> R.string.btn_resume_remaining
-                willConcat() && repair -> R.string.btn_concat_repair
-                willConcat() -> R.string.btn_concat_normalize
-                repair -> R.string.btn_start_repair
+                concat && mode == ProcessingMode.REPAIR -> R.string.btn_concat_repair
+                concat && mode == ProcessingMode.COMPRESS -> R.string.btn_concat_compress
+                concat && compressing -> R.string.btn_concat_normalize_compress
+                concat -> R.string.btn_concat_normalize
+                mode == ProcessingMode.REPAIR -> R.string.btn_start_repair
+                mode == ProcessingMode.COMPRESS -> R.string.btn_start_compress
+                compressing -> R.string.btn_start_normalize_compress
                 else -> R.string.btn_start_process
             }
         )
@@ -1423,21 +1778,59 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 导入后在后台预读时长与文件大小，既展示在列表中，也让点击裁剪与开始处理更跟手。 */
+    private data class MediaMeta(
+        val sizeBytes: Long,
+        val durationMs: Long,
+        val displayWidth: Int,
+        val displayHeight: Int,
+        val fps: Float,
+    )
+
+    private fun readMediaMeta(uri: Uri, isAudio: Boolean, existingSize: Long, existingDuration: Long): MediaMeta {
+        val size = if (existingSize > 0L) existingSize else contentSize(uri)
+        var duration = existingDuration
+        var displayW = 0
+        var displayH = 0
+        var fps = 30f
+        try {
+            MediaMetadataRetriever().use { r ->
+                r.setDataSource(this, uri)
+                if (duration <= 0L) {
+                    duration = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                }
+                if (!isAudio) {
+                    val rawW = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val rawH = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    val quarterTurn = ((rot % 180) + 180) % 180 != 0
+                    displayW = if (quarterTurn) rawH else rawW
+                    displayH = if (quarterTurn) rawW else rawH
+                    fps = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
+                        ?.toFloatOrNull()?.takeIf { it.isFinite() && it > 1f } ?: 30f
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return MediaMeta(size, duration, displayW, displayH, fps)
+    }
+
+    /** 导入后在后台预读时长、分辨率与文件大小，既展示在列表中，也让裁剪、体积估算与开始处理更跟手。 */
     private fun requestMetadata(pf: PickedFile) {
         if (pf.metaLoaded || !inFlightMetadata.add(pf)) return
         lifecycleScope.launch {
             try {
-                val (size, duration) = withContext(Dispatchers.IO) {
-                    val s = if (pf.sizeBytes > 0L) pf.sizeBytes else contentSize(pf.uri)
-                    val d = if (pf.durationMs > 0L) pf.durationMs else durationMs(pf.uri)
-                    s to d
+                val meta = withContext(Dispatchers.IO) {
+                    readMediaMeta(pf.uri, pf.isAudio, pf.sizeBytes, pf.durationMs)
                 }
-                if (size > 0L) pf.sizeBytes = size
-                if (duration > 0L) pf.durationMs = duration
+                if (meta.sizeBytes > 0L) pf.sizeBytes = meta.sizeBytes
+                if (meta.durationMs > 0L) pf.durationMs = meta.durationMs
+                if (meta.displayWidth > 0) pf.displayWidth = meta.displayWidth
+                if (meta.displayHeight > 0) pf.displayHeight = meta.displayHeight
+                if (meta.fps > 1f) pf.fps = meta.fps
                 pf.metaLoaded = true
                 val position = picked.indexOf(pf)
                 if (position >= 0) fileAdapter.notifyItemChanged(position)
+                updateCompressionEstimate()
             } finally {
                 inFlightMetadata.remove(pf)
             }
@@ -1670,6 +2063,7 @@ class MainActivity : AppCompatActivity() {
             pf.thumbnailFailed = false
             val position = picked.indexOf(pf)
             if (position >= 0) fileAdapter.notifyItemChanged(position)
+            updateCompressionEstimate()
         }
     }
 
@@ -1748,10 +2142,14 @@ class MainActivity : AppCompatActivity() {
         btnPick.isEnabled = !locked
         btnAddMore.isEnabled = !locked
         btnClearFiles.isEnabled = !locked
-        sbTarget.isEnabled = !locked && !isRepairMode()
-        sbStrength.isEnabled = !locked && !isRepairMode()
-        swGentlePitch.isEnabled = !locked && !isRepairMode()
+        val isLoudnorm = currentMode() == ProcessingMode.LOUDNORM
+        sbTarget.isEnabled = !locked && isLoudnorm
+        sbStrength.isEnabled = !locked && isLoudnorm
+        swGentlePitch.isEnabled = !locked && isLoudnorm
+        swCompress.isEnabled = !locked && isLoudnorm
+        setCompressionControlsEnabled(!locked && isCompressionActive())
         btnModeLoudnorm.isEnabled = !locked
+        btnModeCompress.isEnabled = !locked
         actionBar.visibility = if (busy || hasFiles) View.VISIBLE else View.GONE
         btnStart.isEnabled = when {
             busy -> !cancelRequested.get()
@@ -1765,6 +2163,7 @@ class MainActivity : AppCompatActivity() {
         }
         btnModeRepair.isEnabled = !locked && audios == 0
 
+        syncCompressionViews()
         syncMasterConcat()
         updateStartText()
     }
@@ -1783,14 +2182,18 @@ class MainActivity : AppCompatActivity() {
         actionBar.visibility = if (b || picked.isNotEmpty()) View.VISIBLE else View.GONE
 
         val locked = b || preparingStart
+        val isLoudnorm = currentMode() == ProcessingMode.LOUDNORM
         btnPick.isEnabled = !locked
         btnAddMore.isEnabled = !locked
         btnClearFiles.isEnabled = !locked
         btnStart.isEnabled = if (b) !cancelRequested.get() else (!preparingStart && picked.isNotEmpty())
-        sbTarget.isEnabled = !locked && !isRepairMode()
-        sbStrength.isEnabled = !locked && !isRepairMode()
-        swGentlePitch.isEnabled = !locked && !isRepairMode()
+        sbTarget.isEnabled = !locked && isLoudnorm
+        sbStrength.isEnabled = !locked && isLoudnorm
+        swGentlePitch.isEnabled = !locked && isLoudnorm
+        swCompress.isEnabled = !locked && isLoudnorm
+        setCompressionControlsEnabled(!locked && isCompressionActive())
         btnModeLoudnorm.isEnabled = !locked
+        btnModeCompress.isEnabled = !locked
         btnModeRepair.isEnabled = !locked && picked.none { it.isAudio }
         cbConcat.isEnabled = !locked && picked.count { !it.isAudio } > 1
         fileAdapter.notifyDataSetChanged()
@@ -1877,8 +2280,10 @@ class MainActivity : AppCompatActivity() {
         val doConcat = willConcat()
         val target = targetLufs()
         val strength = strength()
-        val repair = isRepairMode()
-        val gentlePitch = swGentlePitch.isChecked && !repair
+        val mode = currentMode()
+        val repair = mode == ProcessingMode.REPAIR
+        val activeCompression = if (isCompressionActive()) compressionConfig else null
+        val gentlePitch = swGentlePitch.isChecked && mode == ProcessingMode.LOUDNORM
         val fastMode = settings.getBoolean("fast_mode", true)
         val hideVideos = settings.getBoolean("hide_videos", false)
         val customOutputTreeUri = settings.getString("output_tree_uri", null)
@@ -1890,7 +2295,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val prep = try {
                 withContext(Dispatchers.IO) {
-                    val required = requiredFreeBytes(snapshot, doConcat)
+                    val required = requiredFreeBytes(snapshot, doConcat, activeCompression)
                     val available = StatFs(cacheDir.absolutePath).availableBytes
                     if (required > 0 && available < required) {
                         Triple<ProcessingRequest?, Long, Long>(null, required, available)
@@ -1900,6 +2305,8 @@ class MainActivity : AppCompatActivity() {
                             target = target,
                             strength = strength,
                             repair = repair,
+                            mode = mode,
+                            compression = activeCompression,
                             gentlePitch = gentlePitch,
                             fastMode = fastMode,
                             hideVideos = hideVideos,
@@ -1955,8 +2362,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 只查询文件大小和磁盘余量，不读取视频内容；优先复用后台预读缓存。 */
-    private fun requiredFreeBytes(files: List<PickedFile>, doConcat: Boolean): Long {
+    /** 只查询文件大小和磁盘余量，不读取视频内容；开启压缩时按预估压缩体积放宽空间阈值。 */
+    private fun requiredFreeBytes(
+        files: List<PickedFile>,
+        doConcat: Boolean,
+        compression: CompressionConfig?,
+    ): Long {
         val sizes = files.associateWith { file ->
             if (file.sizeBytes > 0L) file.sizeBytes
             else contentSize(file.uri).also { if (it > 0L) file.sizeBytes = it }
@@ -1966,6 +2377,27 @@ class MainActivity : AppCompatActivity() {
         } else 0L
         val singleBytes = files.filter { !doConcat || !it.inConcat }.sumOf { sizes[it] ?: 0L }
         if (concatBytes + singleBytes == 0L) return 0L
+
+        if (compression != null) {
+            val specs = files.map { pf ->
+                val dur = sourceDurationMs(pf)
+                val effMs = pf.clipRanges?.sumOf { it.durationMs } ?: dur
+                CompressionConfig.FileSpec(
+                    sizeBytes = sizes[pf] ?: 0L,
+                    durationMs = dur,
+                    effectiveDurationMs = effMs,
+                    displayWidth = pf.displayWidth,
+                    displayHeight = pf.displayHeight,
+                    fps = pf.fps,
+                    isAudio = pf.isAudio,
+                )
+            }
+            val estOut = CompressionConfig.estimateBatchSize(specs, compression)?.estimatedBytes
+                ?: ((concatBytes + singleBytes) / 2L)
+            // 拼接需要先复制源文件到缓存，单文件直接流式读取源文件。
+            val peak = concatBytes + estOut * 2L
+            return (peak * 1.25).toLong() + 100L * 1024 * 1024
+        }
 
         // 裁剪过的单视频会先生成一个精确裁剪缓存；兼容拼接在最终封装时会同时保留
         // 输入副本、硬件合成画面和待发布成品，按三份源文件大小保守估算。

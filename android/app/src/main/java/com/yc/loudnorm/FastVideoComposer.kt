@@ -10,6 +10,7 @@ import android.os.Process
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -27,13 +28,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 使用系统 MediaCodec 和 OpenGL 合成视频画面。音频由 VideoProcessor 独立处理，
- * 避免为响度扫描先生成一份带音频的完整中间视频。
+ * 使用系统 MediaCodec 和 OpenGL 合成或压缩视频画面。
+ * 支持 H.264 / H.265 硬件编码、GPU 缩放与降帧，以及单视频压缩时的音轨直通拷贝。
  */
 class FastVideoComposer(context: Context) {
     data class Result(val success: Boolean, val error: String? = null)
 
     private val appContext = context.applicationContext
+
     @Volatile
     private var renderHandler: Handler? = null
 
@@ -60,6 +62,8 @@ class FastVideoComposer(context: Context) {
         output: File,
         isCancelled: () -> Boolean,
         onProgress: (Double) -> Unit,
+        videoMimeType: String = MimeTypes.VIDEO_H264,
+        targetFrameRate: Float? = null,
     ): Result = renderUris(
         inputs = inputs.map(Uri::fromFile),
         rangesByInput = rangesByInput,
@@ -70,9 +74,41 @@ class FastVideoComposer(context: Context) {
         output = output,
         isCancelled = isCancelled,
         onProgress = onProgress,
+        videoMimeType = videoMimeType,
+        targetFrameRate = targetFrameRate,
     )
 
-    /** 直接读取 ContentResolver Uri，单视频裁剪时无需先复制整个源文件。 */
+    /** 单视频无裁剪极速压缩：直接读取 Uri，画面硬件编码，可选直通拷贝原音轨免二次封装。 */
+    fun compressSingleUri(
+        input: Uri,
+        width: Int,
+        height: Int,
+        videoBitrate: Int,
+        output: File,
+        isCancelled: () -> Boolean,
+        onProgress: (Double) -> Unit,
+        videoMimeType: String = MimeTypes.VIDEO_H264,
+        targetFrameRate: Float? = null,
+        keepAudio: Boolean = true,
+    ): Result = runComposition(
+        buildClips = {
+            val mediaItem = MediaItem.Builder().setUri(input).build()
+            val effects = buildVideoEffects(width, height, targetFrameRate)
+            listOf(
+                EditedMediaItem.Builder(mediaItem)
+                    .setRemoveAudio(!keepAudio)
+                    .setEffects(effects)
+                    .build()
+            )
+        },
+        videoBitrate = videoBitrate,
+        videoMimeType = videoMimeType,
+        output = output,
+        isCancelled = isCancelled,
+        onProgress = onProgress,
+    )
+
+    /** 直接读取 ContentResolver Uri，单视频裁剪/压缩时无需先复制整个源文件。 */
     fun renderUris(
         inputs: List<Uri>,
         rangesByInput: List<List<ClipRange>>,
@@ -83,8 +119,80 @@ class FastVideoComposer(context: Context) {
         output: File,
         isCancelled: () -> Boolean,
         onProgress: (Double) -> Unit,
+        videoMimeType: String = MimeTypes.VIDEO_H264,
+        targetFrameRate: Float? = null,
     ): Result {
         require(inputs.size == rangesByInput.size)
+        return runComposition(
+            buildClips = {
+                buildList {
+                    if (coverPositionMs != null) {
+                        val coverClip = MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(coverPositionMs)
+                            .setEndPositionMs(coverPositionMs + VIDEO_COVER_LEAD_MS)
+                            .build()
+                        val coverItem = MediaItem.Builder()
+                            .setUri(inputs.first())
+                            .setClippingConfiguration(coverClip)
+                            .build()
+                        add(
+                            EditedMediaItem.Builder(coverItem)
+                                .setRemoveAudio(true)
+                                .setEffects(buildVideoEffects(width, height, targetFrameRate))
+                                .build()
+                        )
+                    }
+                    for ((inputIndex, ranges) in rangesByInput.withIndex()) {
+                        for (range in ranges) {
+                            val clipping = MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(range.startMs)
+                                .setEndPositionMs(range.endMs)
+                                .build()
+                            val mediaItem = MediaItem.Builder()
+                                .setUri(inputs[inputIndex])
+                                .setClippingConfiguration(clipping)
+                                .build()
+                            add(
+                                EditedMediaItem.Builder(mediaItem)
+                                    .setRemoveAudio(true)
+                                    .setEffects(buildVideoEffects(width, height, targetFrameRate))
+                                    .build()
+                            )
+                        }
+                    }
+                }
+            },
+            videoBitrate = videoBitrate,
+            videoMimeType = videoMimeType,
+            output = output,
+            isCancelled = isCancelled,
+            onProgress = onProgress,
+        )
+    }
+
+    private fun buildVideoEffects(width: Int, height: Int, targetFrameRate: Float?): Effects {
+        val videoEffects = ArrayList<Effect>(2)
+        if (targetFrameRate != null && targetFrameRate > 0f) {
+            videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(targetFrameRate))
+        }
+        videoEffects.add(
+            Presentation.createForWidthAndHeight(
+                width,
+                height,
+                Presentation.LAYOUT_SCALE_TO_FIT,
+            )
+        )
+        return Effects(emptyList(), videoEffects)
+    }
+
+    private fun runComposition(
+        buildClips: () -> List<EditedMediaItem>,
+        videoBitrate: Int,
+        videoMimeType: String,
+        output: File,
+        isCancelled: () -> Boolean,
+        onProgress: (Double) -> Unit,
+    ): Result {
         output.delete()
         val done = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>(null)
@@ -102,74 +210,24 @@ class FastVideoComposer(context: Context) {
                     return@post
                 }
                 try {
-                    val clips = buildList {
-                        if (coverPositionMs != null) {
-                            val coverClip = MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(coverPositionMs)
-                                .setEndPositionMs(coverPositionMs + VIDEO_COVER_LEAD_MS)
-                                .build()
-                            val coverItem = MediaItem.Builder()
-                                .setUri(inputs.first())
-                                .setClippingConfiguration(coverClip)
-                                .build()
-                            val coverPresentation = Presentation.createForWidthAndHeight(
-                                width,
-                                height,
-                                Presentation.LAYOUT_SCALE_TO_FIT,
-                            )
-                            add(
-                                EditedMediaItem.Builder(coverItem)
-                                    .setRemoveAudio(true)
-                                    .setEffects(
-                                        Effects(
-                                            emptyList(),
-                                            listOf<Effect>(coverPresentation),
-                                        )
-                                    )
-                                    .build()
-                            )
-                        }
-                        for ((inputIndex, ranges) in rangesByInput.withIndex()) {
-                            for (range in ranges) {
-                                val clipping = MediaItem.ClippingConfiguration.Builder()
-                                    .setStartPositionMs(range.startMs)
-                                    .setEndPositionMs(range.endMs)
-                                    .build()
-                                val mediaItem = MediaItem.Builder()
-                                    .setUri(inputs[inputIndex])
-                                    .setClippingConfiguration(clipping)
-                                    .build()
-                                val presentation = Presentation.createForWidthAndHeight(
-                                    width,
-                                    height,
-                                    Presentation.LAYOUT_SCALE_TO_FIT,
-                                )
-                                val effects = Effects(emptyList(), listOf<Effect>(presentation))
-                                add(
-                                    EditedMediaItem.Builder(mediaItem)
-                                        .setRemoveAudio(true)
-                                        .setEffects(effects)
-                                        .build()
-                                )
-                            }
-                        }
-                    }
+                    val clips = buildClips()
                     require(clips.isNotEmpty()) { "没有可保留的视频片段" }
 
                     val sequence = EditedMediaItemSequence(clips)
                     val composition = Composition.Builder(sequence).build()
 
                     val encoderSettings = VideoEncoderSettings.Builder()
-                        .setBitrate(videoBitrate.coerceIn(500_000, 30_000_000))
+                        .setBitrate(videoBitrate.coerceIn(CompressionConfig.MIN_VIDEO_BITRATE, 30_000_000))
                         .build()
                     val encoderFactory = DefaultEncoderFactory.Builder(appContext)
                         .setRequestedVideoEncoderSettings(encoderSettings)
+                        .setEnableFallback(true)
                         .build()
 
                     lateinit var transformer: Transformer
                     transformer = Transformer.Builder(appContext)
                         .setLooper(handler.looper)
-                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setVideoMimeType(videoMimeType)
                         .setEncoderFactory(encoderFactory)
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(
@@ -240,7 +298,7 @@ class FastVideoComposer(context: Context) {
             val error = failure.get()
             if (error != null || !output.exists() || output.length() == 0L) {
                 output.delete()
-                return Result(false, error?.message ?: "硬件合成没有生成有效文件")
+                return Result(false, error?.message ?: "视频处理没有生成有效文件")
             }
             return Result(true)
         } finally {

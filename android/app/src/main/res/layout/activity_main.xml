@@ -236,10 +236,27 @@
                                     android:layout_width="0dp"
                                     android:layout_height="42dp"
                                     android:layout_weight="1"
+                                    android:ellipsize="end"
                                     android:insetTop="0dp"
                                     android:insetBottom="0dp"
+                                    android:maxLines="1"
+                                    android:paddingHorizontal="6dp"
                                     android:text="@string/mode_loudnorm"
-                                    android:textSize="14sp" />
+                                    android:textSize="13sp" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnModeCompress"
+                                    style="?attr/materialButtonOutlinedStyle"
+                                    android:layout_width="0dp"
+                                    android:layout_height="42dp"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:insetTop="0dp"
+                                    android:insetBottom="0dp"
+                                    android:maxLines="1"
+                                    android:paddingHorizontal="6dp"
+                                    android:text="@string/mode_compress"
+                                    android:textSize="13sp" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnModeRepair"
@@ -247,10 +264,13 @@
                                     android:layout_width="0dp"
                                     android:layout_height="42dp"
                                     android:layout_weight="1"
+                                    android:ellipsize="end"
                                     android:insetTop="0dp"
                                     android:insetBottom="0dp"
+                                    android:maxLines="1"
+                                    android:paddingHorizontal="6dp"
                                     android:text="@string/mode_repair"
-                                    android:textSize="14sp" />
+                                    android:textSize="13sp" />
                             </com.google.android.material.button.MaterialButtonToggleGroup>
 
                             <!-- 响度均衡选项 -->
@@ -472,6 +492,469 @@
                                         android:id="@+id/swGentlePitch"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content" />
+                                </LinearLayout>
+
+                                <View
+                                    android:layout_width="match_parent"
+                                    android:layout_height="1dp"
+                                    android:layout_marginVertical="10dp"
+                                    android:background="?attr/colorOutlineVariant" />
+
+                                <!-- 压缩文件独立整行（均衡模式下可选开启） -->
+                                <LinearLayout
+                                    android:id="@+id/rowCompressToggle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <LinearLayout
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:orientation="vertical"
+                                        android:paddingEnd="8dp">
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="@string/label_compress"
+                                            android:textColor="?attr/colorOnSurface"
+                                            android:textSize="14sp"
+                                            android:textStyle="bold" />
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="2dp"
+                                            android:text="@string/desc_compress_short"
+                                            android:textColor="?attr/colorOnSurfaceVariant"
+                                            android:textSize="12sp" />
+                                    </LinearLayout>
+
+                                    <ImageButton
+                                        android:id="@+id/helpCompress"
+                                        android:layout_width="40dp"
+                                        android:layout_height="40dp"
+                                        android:background="?attr/selectableItemBackgroundBorderless"
+                                        android:contentDescription="@string/desc_compress_help"
+                                        android:padding="10dp"
+                                        android:scaleType="centerInside"
+                                        android:src="@drawable/ic_info_outline"
+                                        app:tint="?attr/colorOnSurfaceVariant" />
+
+                                    <com.google.android.material.materialswitch.MaterialSwitch
+                                        android:id="@+id/swCompress"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content" />
+                                </LinearLayout>
+                            </LinearLayout>
+
+                            <!-- 压缩配置区（仅压缩模式直接显示；均衡模式开启压缩后显示） -->
+                            <LinearLayout
+                                android:id="@+id/panelCompressOptions"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <!-- 三档精选预设卡片 -->
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:baselineAligned="false"
+                                    android:orientation="horizontal">
+
+                                    <com.google.android.material.card.MaterialCardView
+                                        android:id="@+id/cardCompressHigh"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginEnd="6dp"
+                                        android:layout_weight="1"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        app:cardCornerRadius="12dp"
+                                        app:cardElevation="0dp"
+                                        app:strokeWidth="1dp">
+
+                                        <LinearLayout
+                                            android:layout_width="match_parent"
+                                            android:layout_height="wrap_content"
+                                            android:gravity="center"
+                                            android:orientation="vertical"
+                                            android:paddingHorizontal="6dp"
+                                            android:paddingVertical="10dp">
+
+                                            <TextView
+                                                android:id="@+id/tvPresetHighTitle"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:ellipsize="end"
+                                                android:maxLines="1"
+                                                android:text="@string/compress_preset_high"
+                                                android:textSize="14sp"
+                                                android:textStyle="bold" />
+
+                                            <TextView
+                                                android:id="@+id/tvPresetHighDesc"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="2dp"
+                                                android:ellipsize="end"
+                                                android:maxLines="1"
+                                                android:text="@string/compress_preset_high_desc"
+                                                android:textSize="11sp" />
+                                        </LinearLayout>
+                                    </com.google.android.material.card.MaterialCardView>
+
+                                    <com.google.android.material.card.MaterialCardView
+                                        android:id="@+id/cardCompressBalanced"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginHorizontal="3dp"
+                                        android:layout_weight="1"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        app:cardCornerRadius="12dp"
+                                        app:cardElevation="0dp"
+                                        app:strokeWidth="1dp">
+
+                                        <LinearLayout
+                                            android:layout_width="match_parent"
+                                            android:layout_height="wrap_content"
+                                            android:gravity="center"
+                                            android:orientation="vertical"
+                                            android:paddingHorizontal="6dp"
+                                            android:paddingVertical="10dp">
+
+                                            <TextView
+                                                android:id="@+id/tvPresetBalancedTitle"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:ellipsize="end"
+                                                android:maxLines="1"
+                                                android:text="@string/compress_preset_balanced"
+                                                android:textSize="14sp"
+                                                android:textStyle="bold" />
+
+                                            <TextView
+                                                android:id="@+id/tvPresetBalancedDesc"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="2dp"
+                                                android:ellipsize="end"
+                                                android:maxLines="1"
+                                                android:text="@string/compress_preset_balanced_desc"
+                                                android:textSize="11sp" />
+                                        </LinearLayout>
+                                    </com.google.android.material.card.MaterialCardView>
+
+                                    <com.google.android.material.card.MaterialCardView
+                                        android:id="@+id/cardCompressSmall"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="6dp"
+                                        android:layout_weight="1"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        app:cardCornerRadius="12dp"
+                                        app:cardElevation="0dp"
+                                        app:strokeWidth="1dp">
+
+                                        <LinearLayout
+                                            android:layout_width="match_parent"
+                                            android:layout_height="wrap_content"
+                                            android:gravity="center"
+                                            android:orientation="vertical"
+                                            android:paddingHorizontal="6dp"
+                                            android:paddingVertical="10dp">
+
+                                            <TextView
+                                                android:id="@+id/tvPresetSmallTitle"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:ellipsize="end"
+                                                android:maxLines="1"
+                                                android:text="@string/compress_preset_small"
+                                                android:textSize="14sp"
+                                                android:textStyle="bold" />
+
+                                            <TextView
+                                                android:id="@+id/tvPresetSmallDesc"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="2dp"
+                                                android:ellipsize="end"
+                                                android:maxLines="1"
+                                                android:text="@string/compress_preset_small_desc"
+                                                android:textSize="11sp" />
+                                        </LinearLayout>
+                                    </com.google.android.material.card.MaterialCardView>
+                                </LinearLayout>
+
+                                <!-- 实时体积预估横幅 -->
+                                <com.google.android.material.card.MaterialCardView
+                                    android:id="@+id/cardSizeEstimate"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:visibility="gone"
+                                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                                    app:cardCornerRadius="12dp"
+                                    app:cardElevation="0dp"
+                                    app:strokeWidth="0dp">
+
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:gravity="center_vertical"
+                                        android:orientation="horizontal"
+                                        android:paddingHorizontal="12dp"
+                                        android:paddingVertical="10dp">
+
+                                        <ImageView
+                                            android:layout_width="18dp"
+                                            android:layout_height="18dp"
+                                            android:layout_marginEnd="10dp"
+                                            android:importantForAccessibility="no"
+                                            android:src="@drawable/ic_compress"
+                                            app:tint="?attr/colorPrimary" />
+
+                                        <LinearLayout
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_weight="1"
+                                            android:orientation="vertical">
+
+                                            <TextView
+                                                android:id="@+id/tvEstimateLabel"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:text="@string/compress_estimate_label"
+                                                android:textColor="?attr/colorOnSurfaceVariant"
+                                                android:textSize="11sp" />
+
+                                            <TextView
+                                                android:id="@+id/tvEstimateValue"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="1dp"
+                                                android:textColor="?attr/colorOnSurface"
+                                                android:textSize="13sp"
+                                                android:textStyle="bold" />
+                                        </LinearLayout>
+
+                                        <TextView
+                                            android:id="@+id/tvEstimateSaved"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginStart="8dp"
+                                            android:background="@drawable/bg_saved_badge"
+                                            android:paddingHorizontal="10dp"
+                                            android:paddingVertical="4dp"
+                                            android:textColor="?attr/colorOnPrimaryContainer"
+                                            android:textSize="12sp"
+                                            android:textStyle="bold" />
+                                    </LinearLayout>
+                                </com.google.android.material.card.MaterialCardView>
+
+                                <!-- 压缩微调折叠行 -->
+                                <LinearLayout
+                                    android:id="@+id/rowCompressHeader"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:gravity="center_vertical"
+                                    android:minHeight="36dp"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/label_compress_params"
+                                        android:textColor="?attr/colorOnSurface"
+                                        android:textSize="13sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tvCompressSummary"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="8dp"
+                                        android:layout_weight="1"
+                                        android:ellipsize="end"
+                                        android:maxLines="1"
+                                        android:textColor="?attr/colorOnSurfaceVariant"
+                                        android:textSize="12sp" />
+
+                                    <TextView
+                                        android:id="@+id/tvToggleCompress"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/toggle_fine_tune"
+                                        android:textColor="?attr/colorPrimary"
+                                        android:textSize="13sp" />
+
+                                    <ImageView
+                                        android:id="@+id/ivToggleCompress"
+                                        android:layout_width="20dp"
+                                        android:layout_height="20dp"
+                                        android:layout_marginStart="2dp"
+                                        android:contentDescription="@string/desc_toggle_compress"
+                                        android:src="@drawable/ic_expand_more"
+                                        app:tint="?attr/colorPrimary" />
+                                </LinearLayout>
+
+                                <!-- 压缩微调展开区（默认折叠） -->
+                                <LinearLayout
+                                    android:id="@+id/panelCompressFineTune"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:orientation="vertical"
+                                    android:visibility="gone">
+
+                                    <LinearLayout
+                                        android:id="@+id/groupClarity"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:orientation="vertical">
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="@string/label_compress_clarity"
+                                            android:textColor="?attr/colorOnSurface"
+                                            android:textSize="13sp" />
+
+                                        <com.google.android.material.chip.ChipGroup
+                                            android:id="@+id/chipClarity"
+                                            android:layout_width="match_parent"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="4dp"
+                                            app:selectionRequired="true"
+                                            app:singleSelection="true">
+
+                                            <com.google.android.material.chip.Chip
+                                                android:id="@+id/chipClarityOriginal"
+                                                style="@style/Widget.Material3.Chip.Filter"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:text="@string/clarity_original" />
+
+                                            <com.google.android.material.chip.Chip
+                                                android:id="@+id/chipClarityFull"
+                                                style="@style/Widget.Material3.Chip.Filter"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:text="@string/clarity_full" />
+
+                                            <com.google.android.material.chip.Chip
+                                                android:id="@+id/chipClarityHd"
+                                                style="@style/Widget.Material3.Chip.Filter"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:checked="true"
+                                                android:text="@string/clarity_hd" />
+
+                                            <com.google.android.material.chip.Chip
+                                                android:id="@+id/chipClarityCompact"
+                                                style="@style/Widget.Material3.Chip.Filter"
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:text="@string/clarity_compact" />
+                                        </com.google.android.material.chip.ChipGroup>
+                                    </LinearLayout>
+
+                                    <TextView
+                                        android:id="@+id/tvCompressQuality"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="8dp"
+                                        android:textColor="?attr/colorOnSurface"
+                                        android:textSize="13sp" />
+
+                                    <SeekBar
+                                        android:id="@+id/sbCompressQuality"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:max="75"
+                                        android:progress="45" />
+
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:orientation="horizontal"
+                                        android:paddingHorizontal="4dp">
+
+                                        <TextView
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_weight="1"
+                                            android:text="@string/quality_hint_small"
+                                            android:textColor="?attr/colorOnSurfaceVariant"
+                                            android:textSize="11sp" />
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="@string/quality_hint_clear"
+                                            android:textColor="?attr/colorOnSurfaceVariant"
+                                            android:textSize="11sp" />
+                                    </LinearLayout>
+
+                                    <!-- 强力省空间（仅支持高效编码的设备可见） -->
+                                    <LinearLayout
+                                        android:id="@+id/rowExtraSaving"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="10dp"
+                                        android:gravity="center_vertical"
+                                        android:orientation="horizontal">
+
+                                        <LinearLayout
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_weight="1"
+                                            android:orientation="vertical"
+                                            android:paddingEnd="8dp">
+
+                                            <TextView
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:text="@string/label_extra_saving"
+                                                android:textColor="?attr/colorOnSurface"
+                                                android:textSize="13sp"
+                                                android:textStyle="bold" />
+
+                                            <TextView
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="2dp"
+                                                android:text="@string/desc_extra_saving_short"
+                                                android:textColor="?attr/colorOnSurfaceVariant"
+                                                android:textSize="11sp" />
+                                        </LinearLayout>
+
+                                        <ImageButton
+                                            android:id="@+id/helpExtraSaving"
+                                            android:layout_width="40dp"
+                                            android:layout_height="40dp"
+                                            android:background="?attr/selectableItemBackgroundBorderless"
+                                            android:contentDescription="@string/desc_extra_saving_help"
+                                            android:padding="10dp"
+                                            android:scaleType="centerInside"
+                                            android:src="@drawable/ic_info_outline"
+                                            app:tint="?attr/colorOnSurfaceVariant" />
+
+                                        <com.google.android.material.materialswitch.MaterialSwitch
+                                            android:id="@+id/swExtraSaving"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content" />
+                                    </LinearLayout>
                                 </LinearLayout>
                             </LinearLayout>
 

@@ -14,6 +14,9 @@ class PickedFile(val uri: Uri, var name: String, val isAudio: Boolean) {
     var thumbnailFailed = false
     var durationMs = 0L
     var sizeBytes = 0L
+    var displayWidth = 0
+    var displayHeight = 0
+    var fps = 30f
     var metaLoaded = false
     var clipRanges: List<ClipRange>? = null
     var coverPositionMs: Long? = null
