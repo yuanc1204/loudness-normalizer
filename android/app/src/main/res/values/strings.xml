@@ -49,7 +49,8 @@
 
     <!-- 模式与参数 -->
     <string name="mode_loudnorm">响度均衡</string>
-    <string name="mode_repair">仅修复卡顿</string>
+    <string name="mode_compress">仅压缩</string>
+    <string name="mode_repair">仅修复</string>
     <string name="label_loudness_params">响度参数</string>
     <string name="param_summary">%1$d LUFS · 力度 %2$d%%</string>
     <string name="toggle_fine_tune">微调</string>
@@ -65,6 +66,40 @@
     <string name="label_gentle_pitch">柔和降调</string>
     <string name="desc_gentle_pitch_short">自动降低偏高的人声音调，再均衡响度</string>
     <string name="desc_gentle_pitch_help">柔和降调说明</string>
+    <string name="label_compress">压缩文件</string>
+    <string name="desc_compress_short">让大文件变小，更省空间、方便分享</string>
+    <string name="desc_compress_help">压缩文件说明</string>
+    <string name="compress_preset_high">高清</string>
+    <string name="compress_preset_high_desc">更清晰</string>
+    <string name="compress_preset_balanced">推荐</string>
+    <string name="compress_preset_balanced_desc">清晰省空间</string>
+    <string name="compress_preset_small">超小</string>
+    <string name="compress_preset_small_desc">体积最小</string>
+    <string name="compress_estimate_label">预计体积</string>
+    <string name="compress_estimate_range">%1$s → 约 %2$s</string>
+    <string name="compress_estimate_saved">约省 %1$d%%</string>
+    <string name="compress_estimate_already_small">原文件已经很小，再压缩空间不大</string>
+    <string name="compress_estimate_loading">正在估算体积…</string>
+    <string name="label_compress_params">压缩微调</string>
+    <string name="desc_toggle_compress">展开或收起压缩微调</string>
+    <string name="label_compress_clarity">画面清晰度</string>
+    <string name="clarity_original">原画</string>
+    <string name="clarity_full">超清</string>
+    <string name="clarity_hd">高清</string>
+    <string name="clarity_compact">流畅</string>
+    <string name="label_compress_quality">画质偏好：%1$s</string>
+    <string name="quality_level_smallest">最省空间</string>
+    <string name="quality_level_compact">偏小体积</string>
+    <string name="quality_level_balanced">均衡</string>
+    <string name="quality_level_high">偏清晰</string>
+    <string name="quality_level_highest">最高画质</string>
+    <string name="quality_hint_small">更省空间</string>
+    <string name="quality_hint_clear">更清晰</string>
+    <string name="compress_summary_fmt">%1$s · %2$s</string>
+    <string name="compress_summary_extra_fmt">%1$s · %2$s · 强力省空间</string>
+    <string name="label_extra_saving">强力省空间</string>
+    <string name="desc_extra_saving_short">体积可再小约三分之一，极少数老旧设备可能打不开</string>
+    <string name="desc_extra_saving_help">强力省空间说明</string>
     <string name="repair_mode_hint">修复视频拖动失败、音画不同步与局部卡顿；通常几秒完成且画质无损。</string>
     <string name="desc_repair_help">修复模式说明</string>
 
@@ -79,6 +114,10 @@
     <string name="help_pitch_msg">先自动降低偏高的人声音调，再均衡响度。尽量保留低音和语调起伏。音乐或多人同时说话时可能误判。开启后处理时间和临时存储用量会增加。</string>
     <string name="help_strength_title">均衡力度</string>
     <string name="help_strength_msg" formatted="false">控制小声音段向目标响度靠近的程度。85% 能明显改善忽大忽小，同时保留一些自然起伏；100% 更平整。</string>
+    <string name="help_compress_title">压缩文件</string>
+    <string name="help_compress_msg">自动把大视频或录音变小，更省手机空间，也方便发给朋友。原文件本身已经很小时，会自动避免越压越大。</string>
+    <string name="help_extra_saving_title">强力省空间</string>
+    <string name="help_extra_saving_msg">开启后在相近画质下体积还能再缩小约三分之一。现代手机和电脑大多可直接播放，但极少数较老的设备或软件可能打不开。</string>
     <string name="help_concat_title">视频拼接</string>
     <string name="help_concat_msg">仅对视频生效。勾选后，参与拼接的视频会按列表顺序合成一个文件；可拖动调整顺序。音频不会加入视频拼接。</string>
     <string name="help_repair_title">仅修复播放卡顿</string>
@@ -86,8 +125,12 @@
 
     <!-- 主操作与进度 -->
     <string name="btn_start_process">开始处理</string>
+    <string name="btn_start_compress">开始压缩</string>
+    <string name="btn_start_normalize_compress">均衡并压缩</string>
     <string name="btn_start_repair">开始修复</string>
     <string name="btn_concat_normalize">拼接并均衡</string>
+    <string name="btn_concat_normalize_compress">拼接、均衡并压缩</string>
+    <string name="btn_concat_compress">拼接并压缩</string>
     <string name="btn_concat_repair">拼接并修复</string>
     <string name="btn_cancel_process">取消处理</string>
     <string name="btn_cancelling">正在取消…</string>
@@ -293,7 +336,8 @@
     <string name="phase_join">拼接视频</string>
     <string name="phase_pitch">柔和降调</string>
     <string name="phase_scan">扫描响度</string>
-    <string name="phase_render">合成画面与处理音频</string>
+    <string name="phase_compress">压缩文件</string>
+    <string name="phase_render">处理画面与声音</string>
     <string name="phase_export">生成并保存成品</string>
     <string name="phase_save">保存成品</string>
     <string name="notif_channel_progress">音视频处理进度</string>
@@ -320,6 +364,11 @@
     <string name="proc_saved_video">成品在 Movies/响度均衡 文件夹里。</string>
     <string name="proc_pitching">正在柔和降调…</string>
     <string name="proc_scanning_stage">扫描响度…</string>
+    <string name="proc_compressing">正在压缩文件…</string>
+    <string name="proc_normalizing_compressing">正在均衡声音并压缩…</string>
+    <string name="proc_rendering_video">正在处理画面…</string>
+    <string name="proc_rendering_pitch">正在降调并处理画面…</string>
+    <string name="proc_rendering_normalize">正在均衡声音并处理画面…</string>
     <string name="proc_exporting">生成并保存…</string>
     <string name="proc_saving">保存成品…</string>
     <string name="proc_pitch_stats">降调 %1$s，平均降低 %2$s 半音，最多 %3$s 半音，原人声均频约 %4$d Hz</string>
@@ -340,6 +389,9 @@
     <string name="report_pitch">柔和降调  约占总时长 %1$d%%</string>
     <string name="report_pitch_short">柔和降调  不足总时长的 1%</string>
     <string name="report_repair">已完成播放修复</string>
+    <string name="report_compress">已完成文件压缩</string>
+    <string name="report_size_saved">文件体积  %1$s → %2$s（省 %3$d%%）</string>
+    <string name="report_size_plain">文件体积  %1$s → %2$s</string>
     <string name="report_expand">%1$s  ▾</string>
     <string name="report_collapse">%1$s  ▴</string>
     <string name="detail_adjusted">分段调整  %1$d / %2$d 段</string>

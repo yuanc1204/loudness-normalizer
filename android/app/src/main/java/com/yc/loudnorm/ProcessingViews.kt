@@ -77,7 +77,7 @@ private fun Context.describeReport(output: ProcessedOutput): String = buildList<
     val before = report.before
     val after = report.after
     if (before == null) {
-        add(getString(R.string.report_repair))
+        add(getString(if (report.mode == ProcessingMode.COMPRESS) R.string.report_compress else R.string.report_repair))
     } else {
         val label = if (report.pitchChanged) R.string.report_loudness_pitch else R.string.report_loudness
         add(when {
@@ -94,9 +94,28 @@ private fun Context.describeReport(output: ProcessedOutput): String = buildList<
                 else getString(R.string.report_pitch, percent))
         }
     }
+    if (report.compressed && report.originalBytes != null && report.outputBytes != null) {
+        val origText = formatReadableBytes(report.originalBytes)
+        val outText = formatReadableBytes(report.outputBytes)
+        val saved = report.savedPercent
+        add(
+            if (saved != null && saved >= 1) getString(R.string.report_size_saved, origText, outText, saved)
+            else getString(R.string.report_size_plain, origText, outText)
+        )
+    }
     add(when (report.location) {
         SaveLocation.CUSTOM -> getString(R.string.proc_saved_custom)
         SaveLocation.HIDDEN -> getString(R.string.proc_saved_hidden, ".响度均衡")
         SaveLocation.DEFAULT -> getString(if (output.isAudio) R.string.proc_saved_audio else R.string.proc_saved_video)
     })
 }.joinToString("\n")
+
+internal fun formatReadableBytes(bytes: Long): String {
+    val gb = bytes / (1024.0 * 1024 * 1024)
+    if (gb >= 1.0) return String.format(java.util.Locale.US, "%.1f GB", gb)
+    val mb = bytes / (1024.0 * 1024)
+    if (mb >= 10.0) return String.format(java.util.Locale.US, "%.0f MB", mb)
+    if (mb >= 1.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+    val kb = (bytes / 1024.0).coerceAtLeast(1.0)
+    return String.format(java.util.Locale.US, "%.0f KB", kb)
+}

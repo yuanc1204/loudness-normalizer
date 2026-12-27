@@ -49,7 +49,8 @@
 
     <!-- Mode & parameters -->
     <string name="mode_loudnorm">Normalize</string>
-    <string name="mode_repair">Repair only</string>
+    <string name="mode_compress">Compress</string>
+    <string name="mode_repair">Repair</string>
     <string name="label_loudness_params">Loudness</string>
     <string name="param_summary">%1$d LUFS · Strength %2$d%%</string>
     <string name="toggle_fine_tune">Tune</string>
@@ -65,6 +66,40 @@
     <string name="label_gentle_pitch">Gentle pitch reduction</string>
     <string name="desc_gentle_pitch_short">Lower high-pitched voices before normalizing</string>
     <string name="desc_gentle_pitch_help">Gentle pitch reduction help</string>
+    <string name="label_compress">Compress files</string>
+    <string name="desc_compress_short">Shrink large files to save space and share easily</string>
+    <string name="desc_compress_help">File compression help</string>
+    <string name="compress_preset_high">High</string>
+    <string name="compress_preset_high_desc">Sharpest</string>
+    <string name="compress_preset_balanced">Balanced</string>
+    <string name="compress_preset_balanced_desc">Recommended</string>
+    <string name="compress_preset_small">Small</string>
+    <string name="compress_preset_small_desc">Smallest file</string>
+    <string name="compress_estimate_label">Estimated size</string>
+    <string name="compress_estimate_range">%1$s → ~%2$s</string>
+    <string name="compress_estimate_saved">Save ~%1$d%%</string>
+    <string name="compress_estimate_already_small">Already compact — little room to shrink further</string>
+    <string name="compress_estimate_loading">Estimating size…</string>
+    <string name="label_compress_params">Compression</string>
+    <string name="desc_toggle_compress">Expand or collapse compression tuning</string>
+    <string name="label_compress_clarity">Video clarity</string>
+    <string name="clarity_original">Original</string>
+    <string name="clarity_full">Full HD</string>
+    <string name="clarity_hd">HD</string>
+    <string name="clarity_compact">Compact</string>
+    <string name="label_compress_quality">Quality: %1$s</string>
+    <string name="quality_level_smallest">Smallest</string>
+    <string name="quality_level_compact">Compact</string>
+    <string name="quality_level_balanced">Balanced</string>
+    <string name="quality_level_high">High</string>
+    <string name="quality_level_highest">Best</string>
+    <string name="quality_hint_small">Smaller file</string>
+    <string name="quality_hint_clear">Sharper</string>
+    <string name="compress_summary_fmt">%1$s · %2$s</string>
+    <string name="compress_summary_extra_fmt">%1$s · %2$s · Extra saving</string>
+    <string name="label_extra_saving">Extra space saving</string>
+    <string name="desc_extra_saving_short">About a third smaller; very old devices may not play it</string>
+    <string name="desc_extra_saving_help">Extra space saving help</string>
     <string name="repair_mode_hint">Fixes video seeking issues, A/V desync, and stutter. Finishes in seconds with no quality loss.</string>
     <string name="desc_repair_help">Repair mode help</string>
 
@@ -79,6 +114,10 @@
     <string name="help_pitch_msg">Automatically lowers high-pitched voices before loudness normalization while preserving lower tones and intonation. Music or overlapping speech may affect detection. Increases processing time and temporary storage usage.</string>
     <string name="help_strength_title">Strength</string>
     <string name="help_strength_msg" formatted="false">Controls how strongly quieter segments are lifted toward the target loudness. 85% keeps some natural dynamics; 100% sounds flatter.</string>
+    <string name="help_compress_title">Compress files</string>
+    <string name="help_compress_msg">Automatically shrinks large videos and recordings to save storage and make sharing faster. Already small files are protected from growing larger.</string>
+    <string name="help_extra_saving_title">Extra space saving</string>
+    <string name="help_extra_saving_msg">Shrinks videos about a third more at similar visual quality. Most modern phones and computers play it directly, though very old devices may not.</string>
     <string name="help_concat_title">Video merge</string>
     <string name="help_concat_msg">Applies to videos only. Checked videos are merged in list order into a single file. Drag rows to reorder. Audio files are excluded from video merging.</string>
     <string name="help_repair_title">Repair playback stutter</string>
@@ -86,8 +125,12 @@
 
     <!-- Primary actions & progress -->
     <string name="btn_start_process">Start</string>
+    <string name="btn_start_compress">Start compression</string>
+    <string name="btn_start_normalize_compress">Normalize &amp; compress</string>
     <string name="btn_start_repair">Start repair</string>
     <string name="btn_concat_normalize">Merge &amp; normalize</string>
+    <string name="btn_concat_normalize_compress">Merge, normalize &amp; compress</string>
+    <string name="btn_concat_compress">Merge &amp; compress</string>
     <string name="btn_concat_repair">Merge &amp; repair</string>
     <string name="btn_cancel_process">Cancel</string>
     <string name="btn_cancelling">Cancelling…</string>
@@ -293,7 +336,8 @@
     <string name="phase_join">Merging</string>
     <string name="phase_pitch">Pitch reduction</string>
     <string name="phase_scan">Scanning</string>
-    <string name="phase_render">Rendering</string>
+    <string name="phase_compress">Compressing</string>
+    <string name="phase_render">Processing video &amp; audio</string>
     <string name="phase_export">Exporting</string>
     <string name="phase_save">Saving</string>
     <string name="notif_channel_progress">Processing progress</string>
@@ -320,6 +364,11 @@
     <string name="proc_saved_video">Saved to Movies/响度均衡.</string>
     <string name="proc_pitching">Applying gentle pitch reduction…</string>
     <string name="proc_scanning_stage">Scanning loudness…</string>
+    <string name="proc_compressing">Compressing file…</string>
+    <string name="proc_normalizing_compressing">Normalizing &amp; compressing…</string>
+    <string name="proc_rendering_video">Processing video…</string>
+    <string name="proc_rendering_pitch">Lowering pitch &amp; processing video…</string>
+    <string name="proc_rendering_normalize">Normalizing &amp; processing video…</string>
     <string name="proc_exporting">Exporting and saving…</string>
     <string name="proc_saving">Saving output…</string>
     <string name="proc_pitch_stats">Pitch shift %1$s · Average %2$s st · Maximum %3$s st · Source pitch ~%4$d Hz</string>
@@ -340,6 +389,9 @@
     <string name="report_pitch">Pitch lowered for about %1$d%% of the duration</string>
     <string name="report_pitch_short">Pitch lowered for less than 1% of the duration</string>
     <string name="report_repair">Playback repaired</string>
+    <string name="report_compress">File compressed</string>
+    <string name="report_size_saved">File size  %1$s → %2$s (saved %3$d%%)</string>
+    <string name="report_size_plain">File size  %1$s → %2$s</string>
     <string name="report_expand">%1$s  ▾</string>
     <string name="report_collapse">%1$s  ▴</string>
     <string name="detail_adjusted">Adjusted  %1$d / %2$d segments</string>

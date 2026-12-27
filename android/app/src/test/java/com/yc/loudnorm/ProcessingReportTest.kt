@@ -156,4 +156,23 @@ class ProcessingReportTest {
         assertEquals(listOf("file:1"), result.outputs.map { it.uriText })
         assertEquals(listOf("c"), listOf("a", "b", "c").filterNot { it in result.completedInputs() })
     }
+
+    @Test fun compressionReportTracksOriginalAndOutputSizes() {
+        val record = JobRecord(
+            inputs = listOf("big.mp4"),
+            mode = ProcessingMode.COMPRESS,
+            compressed = true,
+            originalBytes = 400_000_000L,
+        )
+        record.publish("big_压缩.mp4", "file:out", "video/mp4", outputBytes = 100_000_000L)
+        val report = record.output!!.report
+        assertEquals(ProcessingMode.COMPRESS, report.mode)
+        assertTrue(report.compressed)
+        assertEquals(400_000_000L, report.originalBytes)
+        assertEquals(100_000_000L, report.outputBytes)
+        assertEquals(75, report.savedPercent)
+
+        val noShrink = ProcessingReport(compressed = true, originalBytes = 10_000L, outputBytes = 12_000L)
+        assertNull(noShrink.savedPercent)
+    }
 }
