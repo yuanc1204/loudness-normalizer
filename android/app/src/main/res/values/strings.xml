@@ -222,6 +222,8 @@
     <string name="settings_threads_desc">同时处理的任务数（默认 3，范围 1～8）；开启柔和降调时固定为 1。</string>
     <string name="settings_fast_title">快速音频编码</string>
     <string name="settings_fast_desc">加快音频处理速度，可能轻微降低音质。</string>
+    <string name="settings_show_pitch_title">在首页显示「柔和降调」</string>
+    <string name="settings_show_pitch_desc">开启后才会在首页显示柔和降调选项，用于降低偏高的人声音调。</string>
     <string name="settings_notif_section">通知与进度</string>
     <string name="settings_live_title">状态栏实时进度（系统灵动岛）</string>
     <string name="settings_live_desc">在状态栏实时显示处理进度百分比（需系统支持）。</string>
