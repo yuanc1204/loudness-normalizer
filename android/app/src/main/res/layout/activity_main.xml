@@ -446,60 +446,6 @@
                                     android:layout_marginVertical="10dp"
                                     android:background="?attr/colorOutlineVariant" />
 
-                                <!-- 柔和降调独立整行 -->
-                                <LinearLayout
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:gravity="center_vertical"
-                                    android:orientation="horizontal">
-
-                                    <LinearLayout
-                                        android:layout_width="0dp"
-                                        android:layout_height="wrap_content"
-                                        android:layout_weight="1"
-                                        android:orientation="vertical"
-                                        android:paddingEnd="8dp">
-
-                                        <TextView
-                                            android:layout_width="wrap_content"
-                                            android:layout_height="wrap_content"
-                                            android:text="@string/label_gentle_pitch"
-                                            android:textColor="?attr/colorOnSurface"
-                                            android:textSize="14sp"
-                                            android:textStyle="bold" />
-
-                                        <TextView
-                                            android:layout_width="wrap_content"
-                                            android:layout_height="wrap_content"
-                                            android:layout_marginTop="2dp"
-                                            android:text="@string/desc_gentle_pitch_short"
-                                            android:textColor="?attr/colorOnSurfaceVariant"
-                                            android:textSize="12sp" />
-                                    </LinearLayout>
-
-                                    <ImageButton
-                                        android:id="@+id/helpGentlePitch"
-                                        android:layout_width="40dp"
-                                        android:layout_height="40dp"
-                                        android:background="?attr/selectableItemBackgroundBorderless"
-                                        android:contentDescription="@string/desc_gentle_pitch_help"
-                                        android:padding="10dp"
-                                        android:scaleType="centerInside"
-                                        android:src="@drawable/ic_info_outline"
-                                        app:tint="?attr/colorOnSurfaceVariant" />
-
-                                    <com.google.android.material.materialswitch.MaterialSwitch
-                                        android:id="@+id/swGentlePitch"
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content" />
-                                </LinearLayout>
-
-                                <View
-                                    android:layout_width="match_parent"
-                                    android:layout_height="1dp"
-                                    android:layout_marginVertical="10dp"
-                                    android:background="?attr/colorOutlineVariant" />
-
                                 <!-- 压缩文件独立整行（均衡模式下可选开启） -->
                                 <LinearLayout
                                     android:id="@+id/rowCompressToggle"
@@ -955,6 +901,67 @@
                                             android:layout_width="wrap_content"
                                             android:layout_height="wrap_content" />
                                     </LinearLayout>
+                                </LinearLayout>
+                            </LinearLayout>
+
+                            <!-- 柔和降调独立区块（均衡模式下显示在压缩下方） -->
+                            <LinearLayout
+                                android:id="@+id/groupGentlePitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical">
+
+                                <View
+                                    android:layout_width="match_parent"
+                                    android:layout_height="1dp"
+                                    android:layout_marginVertical="10dp"
+                                    android:background="?attr/colorOutlineVariant" />
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <LinearLayout
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:orientation="vertical"
+                                        android:paddingEnd="8dp">
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="@string/label_gentle_pitch"
+                                            android:textColor="?attr/colorOnSurface"
+                                            android:textSize="14sp"
+                                            android:textStyle="bold" />
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="2dp"
+                                            android:text="@string/desc_gentle_pitch_short"
+                                            android:textColor="?attr/colorOnSurfaceVariant"
+                                            android:textSize="12sp" />
+                                    </LinearLayout>
+
+                                    <ImageButton
+                                        android:id="@+id/helpGentlePitch"
+                                        android:layout_width="40dp"
+                                        android:layout_height="40dp"
+                                        android:background="?attr/selectableItemBackgroundBorderless"
+                                        android:contentDescription="@string/desc_gentle_pitch_help"
+                                        android:padding="10dp"
+                                        android:scaleType="centerInside"
+                                        android:src="@drawable/ic_info_outline"
+                                        app:tint="?attr/colorOnSurfaceVariant" />
+
+                                    <com.google.android.material.materialswitch.MaterialSwitch
+                                        android:id="@+id/swGentlePitch"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content" />
                                 </LinearLayout>
                             </LinearLayout>
 

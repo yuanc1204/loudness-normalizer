@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnModeCompress: MaterialButton
     private lateinit var btnModeRepair: MaterialButton
     private lateinit var groupLoudnormOptions: View
+    private lateinit var groupGentlePitch: View
     private lateinit var groupRepairHint: View
     private lateinit var rowParamHeader: View
     private lateinit var tvParamSummary: TextView
@@ -420,6 +421,7 @@ class MainActivity : AppCompatActivity() {
         val isRepair = mode == ProcessingMode.REPAIR
         if (!isLoudnorm) swGentlePitch.isChecked = false
         groupLoudnormOptions.visibility = if (isLoudnorm) View.VISIBLE else View.GONE
+        groupGentlePitch.visibility = if (isLoudnorm) View.VISIBLE else View.GONE
         groupRepairHint.visibility = if (isRepair) View.VISIBLE else View.GONE
         val showCompressPanel = isCompress || (isLoudnorm && swCompress.isChecked)
         panelCompressOptions.visibility = if (showCompressPanel) View.VISIBLE else View.GONE
@@ -468,6 +470,7 @@ class MainActivity : AppCompatActivity() {
         btnModeCompress = findViewById(R.id.btnModeCompress)
         btnModeRepair = findViewById(R.id.btnModeRepair)
         groupLoudnormOptions = findViewById(R.id.groupLoudnormOptions)
+        groupGentlePitch = findViewById(R.id.groupGentlePitch)
         groupRepairHint = findViewById(R.id.groupRepairHint)
         rowParamHeader = findViewById(R.id.rowParamHeader)
         tvParamSummary = findViewById(R.id.tvParamSummary)
