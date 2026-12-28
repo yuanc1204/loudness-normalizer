@@ -1,0 +1,175 @@
+name: Build and Publish Android Release APK
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+      - '!*-*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Prepare release signing config
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib, sys
+
+          required = [
+              "ANDROID_KEYSTORE_BASE64",
+              "ANDROID_STORE_PASSWORD",
+              "ANDROID_KEY_ALIAS",
+              "ANDROID_KEY_PASSWORD",
+          ]
+          missing = [k for k in required if not os.environ.get(k)]
+          if missing:
+              print(f"::error::Missing required signing secrets: {', '.join(missing)}")
+              sys.exit(1)
+
+          b64 = "".join(os.environ["ANDROID_KEYSTORE_BASE64"].split())
+          raw = base64.b64decode(b64)
+          signing_dir = pathlib.Path("android/signing")
+          signing_dir.mkdir(parents=True, exist_ok=True)
+          ks_path = signing_dir / "release.jks"
+          ks_path.write_bytes(raw)
+          os.chmod(ks_path, 0o600)
+
+          def escape_prop(val: str) -> str:
+              return (
+                  val.replace("\\", "\\\\")
+                  .replace("\n", "\\n")
+                  .replace("\r", "\\r")
+                  .replace(":", "\\:")
+                  .replace("=", "\\=")
+              )
+
+          props = "\n".join([
+              "storeFile=signing/release.jks",
+              f"storePassword={escape_prop(os.environ['ANDROID_STORE_PASSWORD'])}",
+              f"keyAlias={escape_prop(os.environ['ANDROID_KEY_ALIAS'])}",
+              f"keyPassword={escape_prop(os.environ['ANDROID_KEY_PASSWORD'])}",
+              "",
+          ])
+          props_path = pathlib.Path("android/keystore.properties")
+          props_path.write_text(props, encoding="utf-8")
+          os.chmod(props_path, 0o600)
+          PY
+
+          if ! keytool -list -keystore android/signing/release.jks \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -storepass:env ANDROID_STORE_PASSWORD >/dev/null 2>&1; then
+            echo "::error::Failed to verify release keystore or alias. Please check ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, and ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+
+      - name: Run unit tests and build signed release APK
+        working-directory: android
+        shell: bash
+        run: |
+          chmod +x gradlew
+          set +e
+          ./gradlew testReleaseUnitTest assembleRelease --no-daemon > gradle.log 2>&1
+          STATUS=$?
+          cat gradle.log
+          if [ $STATUS -ne 0 ]; then
+            grep -E '^(e:|FAILURE:|> |.*FAILED|.*Exception|.*Error|.*error:)' gradle.log | head -n 30 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            tail -n 25 gradle.log | while IFS= read -r line; do
+              echo "::warning::${line}"
+            done
+            exit $STATUS
+          fi
+
+      - name: Verify signed APK and prepare artifact
+        id: apk
+        run: |
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::Signed release APK not found at $APK_SRC"
+            exit 1
+          fi
+
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_SRC"
+          else
+            jarsigner -verify "$APK_SRC"
+          fi
+
+          RAW_TAG="${GITHUB_REF_NAME:-release}"
+          TAG="${RAW_TAG//\//-}"
+          OUT="arm64-v7a-${TAG}.apk"
+          cp "$APK_SRC" "$OUT"
+          SIZE=$(python3 -c "import os; print(f'{os.path.getsize(\"$OUT\") / (1024 * 1024):.1f} MB')")
+          echo "name=$OUT" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up signing files
+        if: always()
+        run: |
+          rm -rf android/signing android/keystore.properties
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: ${{ steps.apk.outputs.name }}
+
+      - name: Publish GitHub Release (Latest)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK="${{ steps.apk.outputs.name }}"
+          SIZE="${{ steps.apk.outputs.size }}"
+
+          python3 - "$APK" "$SIZE" <<'PY'
+          import pathlib, sys
+
+          apk, size = sys.argv[1], sys.argv[2]
+          tpl_path = pathlib.Path(".github/release-notes.md")
+          if tpl_path.exists():
+              text = tpl_path.read_text(encoding="utf-8")
+              text = text.replace("{{APK}}", apk).replace("{{SIZE}}", size)
+          else:
+              text = (
+                  f"## 中文\n\n"
+                  f"**安装**　下载下方的 `{apk}`（{size}），支持 Android 10 及以上 ARM 设备，已安装正式版可直接覆盖升级。\n\n"
+                  f"## English\n\n"
+                  f"**Installation** — Download `{apk}` ({size}) below for ARM devices on Android 10+. Installs directly over earlier stable releases.\n"
+              )
+          pathlib.Path("release_notes.md").write_text(text, encoding="utf-8")
+          PY
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --prerelease=false --latest --notes-file release_notes.md
+          else
+            gh release create "$TAG" "$APK" \
+              --title "响度均衡 ${TAG}" \
+              --prerelease=false \
+              --latest \
+              --notes-file release_notes.md
+          fi
