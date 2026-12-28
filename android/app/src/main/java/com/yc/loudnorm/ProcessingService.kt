@@ -114,14 +114,6 @@ class ProcessingService : Service() {
     private var pendingProgress = 0
     private var pendingText = "准备处理…"
     private var updateScheduled = false
-    private var etaStage = ""
-    private var etaStageStartedAt = 0L
-    private var etaStageStartProgress = 0
-    private var etaSampleAt = 0L
-    private var etaSampleProgress = 0
-    private var etaProgressPerMs = 0.0
-    private var etaRemainingMs: Long? = null
-    private var etaUpdatedAt = 0L
 
     private val flushProgress = Runnable {
         updateScheduled = false
@@ -167,15 +159,13 @@ class ProcessingService : Service() {
         isRunning = true
         pendingProgress = 0
         pendingText = getString(R.string.stage_preparing_ellipsis)
-        etaStage = ""
-        etaRemainingMs = null
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Loudnorm:Processing")
             .apply {
                 setReferenceCounted(false)
                 acquire()
             }
-        startForeground(NOTIFICATION_ID, buildProgressNotification(0, getString(R.string.stage_preparing_ellipsis)))
+        startForeground(NOTIFICATION_ID, buildProgressNotification(0, pendingText))
 
         if (request == null || request.files.isEmpty()) {
             complete(BatchResult(false, "任务数据无效"))
@@ -204,27 +194,14 @@ class ProcessingService : Service() {
             }
 
             override fun stage(text: String) {
-                mutableState.update { current ->
-                    if (current.runId == currentRunId) current.copy(stage = text) else current
-                }
                 enqueueProgress(mutableState.value.progress, text)
             }
 
             override fun progress(percent: Int) {
-                enqueueProgress(percent, mutableState.value.stage.ifBlank { "处理中…" })
+                enqueueProgress(percent, null)
             }
 
-            override fun resetEta() {
-                mainHandler.post {
-                    if (!isRunning) return@post
-                    val cleanText = mutableState.value.stage.substringBefore(" (预估剩余")
-                    resetEtaSampling(cleanText, SystemClock.elapsedRealtime(), pendingProgress)
-                    pendingText = cleanText
-                    mutableState.update { current ->
-                        if (current.runId == currentRunId) current.copy(stage = cleanText) else current
-                    }
-                }
-            }
+            override fun resetEta() {}
         })
 
         if (cancelBeforeStart || mutableState.value.cancelRequested) processor?.cancel()
@@ -250,86 +227,29 @@ class ProcessingService : Service() {
 
     private fun requestCancel() {
         if (!isRunning) return
+        val cancellingText = getString(R.string.stage_cancelling)
         mutableState.update { current ->
             if (current.runId == currentRunId) {
-                current.copy(cancelRequested = true, stage = "正在取消并清理…")
+                current.copy(cancelRequested = true, stage = cancellingText)
             } else current
         }
         processor?.cancel()
-        enqueueProgress(mutableState.value.progress, "正在取消并清理…")
+        enqueueProgress(mutableState.value.progress, cancellingText)
     }
 
-    /** 合并高频进度，只向系统通知栏每秒提交一次最新值，避免系统丢弃更新。 */
-    private fun resetEtaSampling(stage: String, now: Long, progress: Int) {
-        etaStage = stage
-        etaStageStartedAt = now
-        etaStageStartProgress = progress
-        etaSampleAt = now
-        etaSampleProgress = progress
-        etaProgressPerMs = 0.0
-        etaRemainingMs = null
-        etaUpdatedAt = now
-    }
-
-    private fun enqueueProgress(progress: Int, text: String) {
+    /** 合并高频进度，仅在进度或阶段文案变化时刷新状态，并每秒最多提交一次系统通知。 */
+    private fun enqueueProgress(progress: Int, text: String?) {
         mainHandler.post {
             if (!isRunning) return@post
-            pendingProgress = maxOf(pendingProgress, progress.coerceIn(0, 99))
-
-            val cleanText = if (text.contains(" (预估剩余")) text.substringBefore(" (预估剩余") else text
-            val now = SystemClock.elapsedRealtime()
-            if (cleanText != etaStage) {
-                resetEtaSampling(cleanText, now, pendingProgress)
-            }
-
-            val sampleElapsedMs = now - etaSampleAt
-            val sampleProgress = pendingProgress - etaSampleProgress
-            if (sampleElapsedMs >= 1000L && sampleProgress > 0) {
-                val measuredRate = sampleProgress.toDouble() / sampleElapsedMs
-                etaProgressPerMs = if (etaProgressPerMs == 0.0) measuredRate
-                else etaProgressPerMs * 0.7 + measuredRate * 0.3
-                etaSampleAt = now
-                etaSampleProgress = pendingProgress
-            }
-
-            val stageElapsedMs = now - etaStageStartedAt
-            val stageProgress = pendingProgress - etaStageStartProgress
-            val canEstimate = pendingProgress in 1..98 && stageElapsedMs >= 5000L &&
-                stageProgress >= 3 && etaProgressPerMs > 0.0 && !cleanText.contains("取消")
-            if (canEstimate) {
-                // 首次按稳定阶段速率保守估算；同一阶段内只倒计，不反向增长。
-                val measuredRemainingMs = ((100 - pendingProgress) / etaProgressPerMs * 1.25)
-                    .toLong()
-                    .coerceAtMost(24L * 60L * 60L * 1000L)
-                val countedDownMs = etaRemainingMs?.let {
-                    (it - (now - etaUpdatedAt)).coerceAtLeast(0L)
-                }
-                etaRemainingMs = if (countedDownMs == null) measuredRemainingMs
-                else minOf(countedDownMs, measuredRemainingMs)
-                etaUpdatedAt = now
-            }
-            val estimateExpired = etaRemainingMs?.let { it <= 0L && pendingProgress < 99 } == true
-            if (estimateExpired) {
-                // 并行任务的旧倒计已耗尽但仍未完成，丢弃旧样本后重新估算。
-                resetEtaSampling(cleanText, now, pendingProgress)
-            }
-            val etaStr = etaRemainingMs?.takeIf { canEstimate && !estimateExpired }?.let { remainingMs ->
-                val remSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
-                if (remSec >= 60) " (预估剩余 ${remSec / 60}分${remSec % 60}秒)"
-                else " (预估剩余 ${remSec}秒)"
-            } ?: ""
-            val etaOnly = etaRemainingMs?.takeIf { canEstimate && !estimateExpired }?.let { remainingMs ->
-                val remSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
-                if (remSec >= 60) getString(R.string.eta_min_sec, remSec / 60, remSec % 60)
-                else getString(R.string.eta_sec, remSec)
-            } ?: ""
-            pendingText = if (etaOnly.isNotEmpty() && !cleanText.contains("取消") && !cleanText.contains("Cancel", ignoreCase = true))
-                "$cleanText (${getString(R.string.eta_remaining_prefix, etaOnly)})"
-            else cleanText
+            val nextProgress = maxOf(pendingProgress, progress.coerceIn(0, 99))
+            val nextText = text?.ifBlank { null } ?: pendingText
+            if (nextProgress == pendingProgress && nextText == pendingText) return@post
+            pendingProgress = nextProgress
+            pendingText = nextText
 
             mutableState.update { current ->
                 if (current.runId == currentRunId) {
-                    current.copy(progress = maxOf(current.progress, pendingProgress), stage = pendingText, etaText = etaOnly)
+                    current.copy(progress = maxOf(current.progress, pendingProgress), stage = pendingText, etaText = "")
                 } else current
             }
             val elapsed = SystemClock.elapsedRealtime() - lastNotificationAt

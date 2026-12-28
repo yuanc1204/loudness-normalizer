@@ -117,7 +117,7 @@
     <string name="help_compress_title">Compress files</string>
     <string name="help_compress_msg">Automatically shrinks large videos and recordings to save storage and make sharing faster. Already small files are protected from growing larger.</string>
     <string name="help_extra_saving_title">Extra space saving</string>
-    <string name="help_extra_saving_msg">Shrinks videos about a third more at similar visual quality. Most modern phones and computers play it directly, though very old devices may not.</string>
+    <string name="help_extra_saving_msg">Shrinks videos about a third more at similar visual quality, though very old devices or apps may not play it.</string>
     <string name="help_concat_title">Video merge</string>
     <string name="help_concat_msg">Applies to videos only. Checked videos are merged in list order into a single file. Drag rows to reorder. Audio files are excluded from video merging.</string>
     <string name="help_repair_title">Repair playback stutter</string>

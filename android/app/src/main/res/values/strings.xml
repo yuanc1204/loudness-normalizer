@@ -117,7 +117,7 @@
     <string name="help_compress_title">压缩文件</string>
     <string name="help_compress_msg">自动把大视频或录音变小，更省手机空间，也方便发给朋友。原文件本身已经很小时，会自动避免越压越大。</string>
     <string name="help_extra_saving_title">强力省空间</string>
-    <string name="help_extra_saving_msg">开启后在相近画质下体积还能再缩小约三分之一。现代手机和电脑大多可直接播放，但极少数较老的设备或软件可能打不开。</string>
+    <string name="help_extra_saving_msg">开启后在相近画质下体积还能再缩小约三分之一，极少数较老的设备或软件可能打不开。</string>
     <string name="help_concat_title">视频拼接</string>
     <string name="help_concat_msg">仅对视频生效。勾选后，参与拼接的视频会按列表顺序合成一个文件；可拖动调整顺序。音频不会加入视频拼接。</string>
     <string name="help_repair_title">仅修复播放卡顿</string>
