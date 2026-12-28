@@ -2,8 +2,6 @@ name: Build Android Preview APK
 
 on:
   push:
-    branches:
-      - 'feat/**'
     tags:
       - 'v*-preview*'
   workflow_dispatch:
@@ -47,7 +45,8 @@ jobs:
       - name: Prepare APK artifact
         id: apk
         run: |
-          TAG="${GITHUB_REF_NAME:-preview}"
+          RAW_TAG="${GITHUB_REF_NAME:-preview}"
+          TAG="${RAW_TAG//\//-}"
           OUT="arm64-v7a-${TAG}.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$OUT"
           SIZE=$(du -h "$OUT" | cut -f1)
