@@ -1067,13 +1067,14 @@ class MainActivity : AppCompatActivity() {
                 cancelRequested.set(state.cancelRequested)
                 if (state.running) {
                     preparingStart = false
-                    if (!busy) setUiBusy(true)
-                    pbFile.progress = state.progress
+                    val wasBusy = busy
+                    val cancelChanged = lastRenderedState?.cancelRequested != state.cancelRequested
+                    if (!wasBusy) setUiBusy(true)
                     renderProgress(state)
                     if (tvLog.text.toString() != state.log) {
                         tvLog.text = state.log
                     }
-                    updateStartText()
+                    if (!wasBusy || cancelChanged) updateStartText()
                     return@collect
                 }
 
@@ -1108,16 +1109,18 @@ class MainActivity : AppCompatActivity() {
     private fun renderProgress(state: ProcessingService.ProcessingState) {
         val previous = lastRenderedState
         lastRenderedState = state
-        progressCard.visibility = View.VISIBLE
-        logSection.visibility = if (state.log.isNotBlank()) View.VISIBLE else View.GONE
+        if (progressCard.visibility != View.VISIBLE) progressCard.visibility = View.VISIBLE
+        val logVis = if (state.log.isNotBlank()) View.VISIBLE else View.GONE
+        if (logSection.visibility != logVis) logSection.visibility = logVis
         val result = state.result
         val allSucceeded = result?.success == true
         val percent = if (allSucceeded) 100 else state.progress.coerceAtMost(99)
-        pbFile.progress = percent
-        tvProgressPercent.text = "$percent%"
+        if (pbFile.progress != percent) pbFile.progress = percent
+        val percentText = "$percent%"
+        if (tvProgressPercent.text != percentText) tvProgressPercent.text = percentText
         val single = state.jobs.singleOrNull()
         val index = single?.steps?.indexOf(single.phase) ?: -1
-        tvStage.text = when {
+        val stageText = when {
             result?.cancelled == true -> uiContext.getString(R.string.stage_cancelled)
             allSucceeded -> uiContext.getString(R.string.stage_done)
             result != null && result.outputs.isEmpty() -> uiContext.getString(R.string.status_failed)
@@ -1127,32 +1130,29 @@ class MainActivity : AppCompatActivity() {
             single != null -> single.phase?.let { uiContext.getString(it.labelRes) } ?: uiContext.getString(R.string.stage_preparing)
             else -> uiContext.getString(R.string.stage_batch)
         }
-        tvProgressSummary.text = when {
+        if (tvStage.text != stageText) tvStage.text = stageText
+        val summaryText = when {
             single != null -> single.output?.name ?: single.title
             result?.cancelled == true -> uiContext.getString(R.string.proc_cancelled_summary, result.outputs.size, state.jobs.size - result.outputs.size)
             result != null && state.jobs.isNotEmpty() && !result.success -> uiContext.getString(R.string.proc_batch_summary, result.outputs.size, state.jobs.size - result.outputs.size)
             state.jobs.isNotEmpty() -> uiContext.getString(R.string.summary_batch, state.jobs.size, state.jobs.count { it.finished && it.success })
             else -> uiContext.getString(R.string.summary_loading)
         }
-        tvProgressEta.text = when {
+        if (tvProgressSummary.text != summaryText) tvProgressSummary.text = summaryText
+        val stepText = when {
             result != null && state.jobs.isEmpty() -> result.notificationText
             result != null -> ""
             state.cancelRequested -> uiContext.getString(R.string.eta_cancelling)
-            else -> buildString {
-                if (single != null && index >= 0) {
-                    val remaining = single.steps.size - index - 1
-                    append(
-                        if (remaining > 0) uiContext.getString(R.string.eta_step_remaining, index + 1, single.steps.size, remaining)
-                        else uiContext.getString(R.string.eta_step_last, index + 1, single.steps.size)
-                    )
-                }
-                if (state.etaText.isNotEmpty()) {
-                    if (isNotEmpty()) append("\n")
-                    append(uiContext.getString(R.string.eta_remaining_prefix, state.etaText))
-                }
+            single != null && index >= 0 -> {
+                val remaining = single.steps.size - index - 1
+                if (remaining > 0) uiContext.getString(R.string.eta_step_remaining, index + 1, single.steps.size, remaining)
+                else uiContext.getString(R.string.eta_step_last, index + 1, single.steps.size)
             }
+            else -> ""
         }
-        tvProgressEta.visibility = if (tvProgressEta.text.isEmpty()) View.GONE else View.VISIBLE
+        if (tvProgressEta.text != stepText) tvProgressEta.text = stepText
+        val stepVis = if (stepText.isEmpty()) View.GONE else View.VISIBLE
+        if (tvProgressEta.visibility != stepVis) tvProgressEta.visibility = stepVis
         val stoppingChanged = previous?.cancelRequested != state.cancelRequested
         if (renderedJobs == state.jobs && result == null && !stoppingChanged) return
         val oldJobs = renderedJobs
