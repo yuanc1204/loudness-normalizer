@@ -28,12 +28,14 @@ class SettingsPanel(private val context: Context) {
     private lateinit var btnThreadsMinus: Button
     private lateinit var btnThreadsPlus: Button
     private lateinit var swProgressIsland: MaterialSwitch
+    private lateinit var swShowGentlePitch: MaterialSwitch
     private lateinit var langToggle: MaterialButtonToggleGroup
     private lateinit var swAutoUpdate: MaterialSwitch
     private lateinit var btnCheckUpdate: Button
 
     companion object {
         const val KEY_PARALLEL_JOBS = "parallel_jobs"
+        const val KEY_SHOW_GENTLE_PITCH = "show_gentle_pitch"
         const val DEFAULT_PARALLEL_JOBS = 3
         const val MIN_PARALLEL_JOBS = 1
         const val MAX_PARALLEL_JOBS = 8
@@ -45,6 +47,7 @@ class SettingsPanel(private val context: Context) {
         onChooseFolder: () -> Unit,
         onCheckUpdate: () -> Unit,
         onSendFeedback: () -> Unit,
+        onShowGentlePitchChanged: (Boolean) -> Unit = {},
     ) {
         tvSaveLocation = root.findViewById(R.id.tvSaveLocation)
         tvHideVideosTitle = root.findViewById(R.id.tvHideVideosTitle)
@@ -53,6 +56,7 @@ class SettingsPanel(private val context: Context) {
         btnThreadsMinus = root.findViewById(R.id.btnThreadsMinus)
         btnThreadsPlus = root.findViewById(R.id.btnThreadsPlus)
         swProgressIsland = root.findViewById(R.id.swProgressIsland)
+        swShowGentlePitch = root.findViewById(R.id.swShowGentlePitch)
         langToggle = root.findViewById(R.id.langToggle)
         swAutoUpdate = root.findViewById(R.id.swAutoUpdate)
         btnCheckUpdate = root.findViewById(R.id.btnCheckUpdate)
@@ -77,6 +81,12 @@ class SettingsPanel(private val context: Context) {
         swFast.isChecked = settings.getBoolean("fast_mode", true)
         swFast.setOnCheckedChangeListener { _, checked ->
             settings.edit().putBoolean("fast_mode", checked).apply()
+        }
+
+        swShowGentlePitch.isChecked = settings.getBoolean(KEY_SHOW_GENTLE_PITCH, false)
+        swShowGentlePitch.setOnCheckedChangeListener { _, checked ->
+            settings.edit().putBoolean(KEY_SHOW_GENTLE_PITCH, checked).apply()
+            onShowGentlePitchChanged(checked)
         }
 
         swHideVideos.isChecked = settings.getBoolean("hide_videos", false)
@@ -147,6 +157,7 @@ class SettingsPanel(private val context: Context) {
         updateSaveLocation()
         updateParallelJobsUi(currentParallelJobs())
         swProgressIsland.isChecked = settings.getBoolean("live_progress", true)
+        swShowGentlePitch.isChecked = settings.getBoolean(KEY_SHOW_GENTLE_PITCH, false)
         swAutoUpdate.isChecked = AppUpdater.isAutoCheckEnabled(context)
     }
 

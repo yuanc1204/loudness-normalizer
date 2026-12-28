@@ -222,6 +222,8 @@
     <string name="settings_threads_desc">Max concurrent tasks (default 3, range 1–8). Fixed to 1 when gentle pitch reduction is on.</string>
     <string name="settings_fast_title">Fast audio encoding</string>
     <string name="settings_fast_desc">Speeds up audio processing with slightly lower sound quality.</string>
+    <string name="settings_show_pitch_title">Show “Gentle pitch” on home</string>
+    <string name="settings_show_pitch_desc">Only show the gentle pitch toggle on the home screen when enabled.</string>
     <string name="settings_notif_section">Notifications &amp; progress</string>
     <string name="settings_live_title">Status bar live progress</string>
     <string name="settings_live_desc">Shows live processing progress in the status bar on supported devices.</string>

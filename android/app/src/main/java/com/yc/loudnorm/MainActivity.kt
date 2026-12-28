@@ -412,6 +412,9 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun isGentlePitchVisibleSetting(): Boolean =
+        settings.getBoolean(SettingsPanel.KEY_SHOW_GENTLE_PITCH, false)
+
     private fun applyModeUi(mode: ProcessingMode, animate: Boolean = false) {
         if (animate && ::cardOptions.isInitialized) {
             (cardOptions as? ViewGroup)?.let { TransitionManager.beginDelayedTransition(it) }
@@ -419,14 +422,15 @@ class MainActivity : AppCompatActivity() {
         val isLoudnorm = mode == ProcessingMode.LOUDNORM
         val isCompress = mode == ProcessingMode.COMPRESS
         val isRepair = mode == ProcessingMode.REPAIR
-        if (!isLoudnorm) swGentlePitch.isChecked = false
+        val showPitch = isLoudnorm && isGentlePitchVisibleSetting()
+        if (!showPitch) swGentlePitch.isChecked = false
         groupLoudnormOptions.visibility = if (isLoudnorm) View.VISIBLE else View.GONE
-        groupGentlePitch.visibility = if (isLoudnorm) View.VISIBLE else View.GONE
+        groupGentlePitch.visibility = if (showPitch) View.VISIBLE else View.GONE
         groupRepairHint.visibility = if (isRepair) View.VISIBLE else View.GONE
         val showCompressPanel = isCompress || (isLoudnorm && swCompress.isChecked)
         panelCompressOptions.visibility = if (showCompressPanel) View.VISIBLE else View.GONE
         val locked = busy || preparingStart
-        swGentlePitch.isEnabled = isLoudnorm && !locked
+        swGentlePitch.isEnabled = showPitch && !locked
         swCompress.isEnabled = isLoudnorm && !locked
         sbTarget.isEnabled = isLoudnorm && !locked
         sbStrength.isEnabled = isLoudnorm && !locked
@@ -533,6 +537,7 @@ class MainActivity : AppCompatActivity() {
             onChooseFolder = { chooseFolder.launch(null) },
             onCheckUpdate = { updateController.checkForUpdates(manual = true) },
             onSendFeedback = { feedbackController.showDialog() },
+            onShowGentlePitchChanged = { applyModeUi(currentMode()) },
         )
         settingsPanel.setCheckingUpdate(updateController.isChecking())
 
@@ -707,7 +712,7 @@ class MainActivity : AppCompatActivity() {
         }
         modeToggle.check(modeId)
         applyModeUi(modeForButtonId(modeId))
-        swGentlePitch.isChecked = snapshot.gentlePitch && currentMode() == ProcessingMode.LOUDNORM
+        swGentlePitch.isChecked = snapshot.gentlePitch && currentMode() == ProcessingMode.LOUDNORM && isGentlePitchVisibleSetting()
 
         bottomNav.selectedItemId = snapshot.selectedTab
         bottomNav.setOnItemSelectedListener { item ->
@@ -2148,7 +2153,7 @@ class MainActivity : AppCompatActivity() {
         val isLoudnorm = currentMode() == ProcessingMode.LOUDNORM
         sbTarget.isEnabled = !locked && isLoudnorm
         sbStrength.isEnabled = !locked && isLoudnorm
-        swGentlePitch.isEnabled = !locked && isLoudnorm
+        swGentlePitch.isEnabled = !locked && isLoudnorm && isGentlePitchVisibleSetting()
         swCompress.isEnabled = !locked && isLoudnorm
         setCompressionControlsEnabled(!locked && isCompressionActive())
         btnModeLoudnorm.isEnabled = !locked
@@ -2192,7 +2197,7 @@ class MainActivity : AppCompatActivity() {
         btnStart.isEnabled = if (b) !cancelRequested.get() else (!preparingStart && picked.isNotEmpty())
         sbTarget.isEnabled = !locked && isLoudnorm
         sbStrength.isEnabled = !locked && isLoudnorm
-        swGentlePitch.isEnabled = !locked && isLoudnorm
+        swGentlePitch.isEnabled = !locked && isLoudnorm && isGentlePitchVisibleSetting()
         swCompress.isEnabled = !locked && isLoudnorm
         setCompressionControlsEnabled(!locked && isCompressionActive())
         btnModeLoudnorm.isEnabled = !locked
@@ -2286,7 +2291,7 @@ class MainActivity : AppCompatActivity() {
         val mode = currentMode()
         val repair = mode == ProcessingMode.REPAIR
         val activeCompression = if (isCompressionActive()) compressionConfig else null
-        val gentlePitch = swGentlePitch.isChecked && mode == ProcessingMode.LOUDNORM
+        val gentlePitch = swGentlePitch.isChecked && mode == ProcessingMode.LOUDNORM && isGentlePitchVisibleSetting()
         val fastMode = settings.getBoolean("fast_mode", true)
         val hideVideos = settings.getBoolean("hide_videos", false)
         val customOutputTreeUri = settings.getString("output_tree_uri", null)
